@@ -1,0 +1,9 @@
+[package]
+name = "svj-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam.workspace = true
+bytemuck.workspace = true

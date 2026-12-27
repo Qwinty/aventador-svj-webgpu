@@ -1,0 +1,21 @@
+/* The start screen of an upright phone. Everything in here belongs to start.ts. */
+.start-screen { background: none; color: #edece8; font: 14px/1.4 var(--font-text); overflow: hidden; }
+.start-screen.again { background: #000; }
+.start-screen.covers { background: #000; transition: background-color .25s ease; }
+/* Under the lamps in the floor, over the edge of the hand. */
+.start-screen .progress { --progress: 180px; position: absolute; left: 50%; bottom: calc(6dvh + var(--safe-bottom)); translate: -50%; justify-items: center; gap: 10px; }
+.start-screen.again { display: grid; place-content: center; }
+.start-screen.again .progress { position: static; translate: none; }
+.start-screen .progress-words { font-size: 15px; transition: scale var(--dur-press) var(--ease-out); }
+.start-screen:active .progress-words { scale: var(--press); }
+/* The first words come out of the black page. */
+.start-screen > .progress { transition: opacity var(--dur-return) ease; }
+@starting-style { .start-screen > .progress { opacity: 0; } }
+/* It comes back over a picture that stands still. */
+.start-screen.again { transition: opacity var(--dur-move) ease; }
+@starting-style { .start-screen.again { opacity: 0; } }
+
+/* The controls are drawn once, unseen, while all is still black: their first shadows and round shapes cost the browser a tenth of a
+   second, and that would fall into the camera's move. loading.css does the same under its screen. */
+body:has(> .start-screen) #ui.arriving > :is(header, .spots, .pins, .cluster) { animation: start-prepares .3s 1; pointer-events: none; }
+@keyframes start-prepares { from, to { opacity: .004; visibility: visible; } }

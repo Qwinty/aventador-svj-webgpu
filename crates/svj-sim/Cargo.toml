@@ -1,0 +1,8 @@
+[package]
+name = "svj-sim"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+svj-core.workspace = true

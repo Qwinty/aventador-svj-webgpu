@@ -1,0 +1,190 @@
+// Mouse and touch on the canvas: hover, click, head turning in the seat, pinch.
+import type { CameraState } from '../contracts';
+import { targetInBoxes } from './boxes';
+import type { Controls } from './controls';
+import { inHole, targetOf, type TargetName } from './targets';
+
+/** A press that travels further, lasts longer or gains a second finger is not a click. */
+const CLICK_PX = { mouse: 5, pen: 8, touch: 12 };
+const CLICK_MS = 600;
+/** After a press on a button the cursor has gone on to something else once it is this far away. */
+const MOVED_ON_PX = 24;
+/** A click is answered within this time even when the graphics card is busy and its ray is late. */
+const ANSWER_MS = 450;
+
+export function bindPointer(controls: Controls): void {
+  const { app, director, attention } = controls;
+  const { canvas } = app;
+  const touches = new Map<number, { x: number; y: number }>();
+  let press: { id: number; x: number; y: number; t: number; slack: number } | null = null;
+  let pinch: { camera: CameraState; spread: number } | null = null;
+  let cursor: { x: number; y: number } | null = null;
+  let pressed = { x: 0, y: 0 };
+  let picking = false;
+  let repick = false;
+  /** What the hover ray found, valid while the cursor rests and nothing moves. */
+  let found: { x: number; y: number; t: number; target: TargetName | null } | null = null;
+
+  const targetAt = async (x: number, y: number): Promise<TargetName | null> => {
+    const hit = await app.pick(x / canvas.clientWidth, y / canvas.clientHeight);
+    if (!hit) return null;
+    return targetOf(hit.part) ?? (['deck', 'hood'] as const).find((lid) => inHole(lid, hit.position)) ?? null;
+  };
+
+  /** What a click hit: known from hovering, else from a ray, else from the boxes when the ray is late or lost. */
+  const clicked = async (x: number, y: number): Promise<TargetName | null> => {
+    // A still picture is being path traced and a new ray waits behind that; the hover ray already knows.
+    if (found && found.x === x && found.y === y && !controls.openingsMoving && app.camera.lastMoved < found.t && found.target === attention.over) return found.target;
+    const seen = controls.picture;
+    const boxes = () => {
+      // A click may come before the first frame.
+      const picture = seen ?? controls.picture;
+      return picture && targetInBoxes(picture, app.ranges, x / canvas.clientWidth, y / canvas.clientHeight, canvas.clientWidth / canvas.clientHeight);
+    };
+    controls.setAsking({ x, y });
+    let timer = 0;
+    try {
+      return await Promise.race([
+        targetAt(x, y).catch(boxes),
+        new Promise<TargetName | null>((resolve) => { timer = setTimeout(() => { if (seen ?? controls.picture) resolve(boxes()); }, ANSWER_MS); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      controls.setAsking(null);
+    }
+  };
+
+  /** One ray in flight; the latest position wins. */
+  const refreshHover = async () => {
+    found = null;
+    if (picking) {
+      repick = true;
+      return;
+    }
+    picking = true;
+    try {
+      do {
+        repick = false;
+        const at = cursor;
+        const t = performance.now();
+        const target = at && controls.visible ? await targetAt(at.x, at.y) : null;
+        if (at && at === cursor && !repick) found = { ...at, t, target };
+        // The cursor may have left, or a drag begun, while the ray was out.
+        attention.over = cursor && !press && controls.visible ? target : null;
+      } while (repick);
+    } finally {
+      picking = false;
+    }
+  };
+
+  const spread = () => {
+    const [a, b] = touches.values();
+    return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y));
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        press = null;
+        pinch = { camera: app.camera.update(0), spread: spread() };
+        controls.turning = true;
+        return;
+      }
+    }
+    press = e.button === 0 && touches.size < 2 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, slack: CLICK_PX[e.pointerType as keyof typeof CLICK_PX] ?? 5 } : null;
+  });
+
+  addEventListener('pointerdown', (e) => { pressed = { x: e.clientX, y: e.clientY }; }, true);
+
+  // Capture phase on the window: runs before OrbitCamera's own listener, which a pinch or the seat must not reach.
+  addEventListener('pointermove', (e) => {
+    if (e.target !== canvas) {
+      if (cursor) {
+        cursor = null;
+        attention.over = null;
+      }
+      return;
+    }
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch) {
+      if (touches.size === 2) director.pinch(pinch.camera, spread() / pinch.spread);
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (e.buttons & 1) {
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > press.slack) {
+        press = null;
+        controls.turning = true;
+        attention.drop();
+        director.moved();
+      }
+      if (director.drag(e.movementX, e.movementY)) e.stopImmediatePropagation();
+      return;
+    }
+    if (e.pointerType === 'touch') return;
+    cursor = { x: e.clientX, y: e.clientY };
+    if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > MOVED_ON_PX) attention.movedOn();
+    void refreshHover();
+  }, true);
+
+  const lift = (e: PointerEvent) => {
+    touches.delete(e.pointerId);
+    // The finger left after a pinch must not swing the camera.
+    if (touches.size === 0) {
+      pinch = null;
+      controls.turning = false;
+    }
+  };
+  canvas.addEventListener('pointerup', (e) => {
+    lift(e);
+    const done = press;
+    press = null;
+    if (!done || done.id !== e.pointerId || e.timeStamp - done.t > CLICK_MS) return;
+    if (!controls.visible && e.pointerType === 'touch') {
+      controls.setVisible(true);
+      return;
+    }
+    if (!controls.visible) {
+      controls.showWayBack();
+      return;
+    }
+    // Fingers have no Escape: a tap beside a panel or card puts it away and does nothing else.
+    if (e.pointerType === 'touch' && controls.dismiss()) return;
+    // No click moves a part, so every one on the car may set the focus. An open card is closed first.
+    if (!controls.fact) void app.focus?.at([e.clientX / canvas.clientWidth, e.clientY / canvas.clientHeight]);
+    void clicked(e.clientX, e.clientY).then((target) => {
+      // Only its button moves a part. A click or tap on the part brings the button up.
+      attention.tap(target);
+      if (!target && controls.fact) controls.openFact(null);
+      controls.changed();
+      if (cursor) void refreshHover();
+    });
+  });
+  canvas.addEventListener('pointercancel', (e) => {
+    lift(e);
+    press = null;
+  });
+  canvas.addEventListener('pointerleave', () => {
+    cursor = null;
+    attention.over = null;
+  });
+  canvas.addEventListener('dblclick', () => { if (!controls.visible) controls.setVisible(true); });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  addEventListener('wheel', (e) => {
+    if (e.target !== canvas) return;
+    if (director.wheel(e.deltaY)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    } else director.moved();
+  }, { capture: true, passive: false });
+
+  controls.refreshHover = () => { if (cursor) void refreshHover(); };
+  controls.releasePointers = () => {
+    touches.clear();
+    press = null;
+    pinch = null;
+    controls.turning = false;
+  };
+}

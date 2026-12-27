@@ -1,0 +1,558 @@
+/* The fonts of the whole page: small latin subsets (scripts/subset-fonts.py), licences beside the files. */
+@font-face { font-family: Michroma; src: url('./fonts/michroma.woff2') format('woff2'); font-weight: 400; font-display: block; }
+@font-face { font-family: Saira; src: url('./fonts/saira.woff2') format('woff2'); font-weight: 400 600; font-stretch: 100% 112%; font-display: block; }
+:root {
+  --font-text: Saira, 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-heading: Michroma, var(--font-text);
+  --font-figures: var(--font-text);
+  /* Motion: everything on the page takes its times and curves from here. */
+  --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(.77, 0, .175, 1);
+  --dur-press: 160ms;
+  --dur-hover: 150ms;
+  --dur-exit: 150ms;
+  --dur-enter: 200ms;
+  --dur-move: 250ms;
+  --dur-return: 300ms;
+  /* Only for a way across the page. */
+  --dur-far: 450ms;
+  /* What is pressed gives way by this much. */
+  --press: .97;
+  /* Under a camera hole or a rounded corner there is picture, but nothing to read or press. */
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --edge-left: max(28px, 8px + var(--safe-left));
+  --edge-right: max(28px, 8px + var(--safe-right));
+  /* The row with the name and the tabs. */
+  --row-top: 14px;
+  --row: 40px;
+}
+
+/* Ink on black. No blur: filtering what is behind would cost GPU time every frame. */
+#ui, #fatal {
+  --ink: #edece8;
+  --dim: #a9a8a3;
+  --line: #ffffff2e;
+  --panel: #0b0b0cf2;
+  --red: #ff5546;
+  /* Behind words that stand on the picture. */
+  --halo: 0 0 3px #000, 0 1px 6px #000;
+  color: var(--ink);
+  font: 14px/1.4 var(--font-text);
+  -webkit-font-smoothing: antialiased;
+}
+#ui {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#ui[hidden], #ui [hidden] { display: none; }
+#ui :is(h1, h2, h3, p, dl, dd) { margin: 0; font-weight: 400; }
+#ui button {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#ui :is(button, input, label) { pointer-events: auto; }
+#ui :focus-visible, #ui input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+
+/* ---------------------------------------------------------------- out of the way */
+/* Hidden by H, or while the camera travels: gone within a blink, back a little slower. Invisible things take no clicks and no focus. */
+#ui > :is(header, .spots, .pins, .cluster) { transition: opacity var(--dur-return) ease, visibility 0s; }
+#ui:is(.away, .travelling, .showing) > :is(header, .spots, .pins, .cluster) { opacity: 0; visibility: hidden; transition: opacity var(--dur-exit) ease, visibility 0s var(--dur-exit); }
+/* While travelling, what is in use stays: a panel, the revs under the gas, whatever has the keyboard. */
+#ui.travelling:not(.away, .showing) > :is(header.used, .cluster.gas, :has(:focus-visible)) { opacity: 1; visibility: visible; }
+.away :is(.receipt, .focus-ring) { display: none; }
+.way-back { position: absolute; left: 0; right: 0; bottom: calc(34px + var(--safe-bottom)); text-align: center; font-size: 13px; color: var(--dim); text-shadow: var(--halo); opacity: 0; transition: opacity var(--dur-return) ease; }
+.way-back.shown { opacity: 1; transition-delay: var(--dur-exit); }
+
+/* Asked for with a key: whoever types does not want to watch. The class is there for two frames (index.ts). */
+#ui.instant > :not(.loading), #ui.instant > :not(.loading) :is(*, ::before, ::after) { transition: none !important; }
+
+/* ---------------------------------------------------------------- failure */
+#fatal > * { transition: opacity var(--dur-return) ease; }
+@starting-style { #fatal > * { opacity: 0; } }
+#fatal > * { max-width: 34rem; margin: 0 auto; text-wrap: pretty; }
+#fatal h1 { font-size: 20px; margin-bottom: 12px; text-wrap: balance; }
+#fatal p { font-size: 16px; }
+#fatal .detail { margin-top: 20px; color: var(--dim); font-size: 13px; }
+#fatal button { appearance: none; justify-self: center; height: 44px; margin-top: 20px; padding: 0 22px; background: none; border: 1px solid var(--line); border-radius: 6px; color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
+#fatal button:hover { border-color: var(--ink); }
+#fatal button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+/* No picture while the graphics card comes back; the next one fades in. */
+#view { transition: opacity .4s ease; }
+#view.away { opacity: 0; }
+
+/* ---------------------------------------------------------------- name and tabs */
+/* Above the buttons and pins of the car: an open panel is never under them. */
+#ui header { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: calc(var(--row-top) + var(--safe-top)) var(--edge-right) 14px var(--edge-left); }
+#ui h1, .card h2, #fatal h1 { font-family: var(--font-heading); font-weight: 400 !important; letter-spacing: -.02em; }
+#ui h1 { font-size: 15px; }
+.name { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* Around it a ring fills while winter is made ready, and stays while it is there. */
+.snowflake { flex: none; width: var(--row); height: var(--row); margin: -4px 0; color: var(--dim) !important; transition: color var(--dur-hover) ease; }
+.snowflake svg { display: block; width: 28px; height: 28px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; transition: scale var(--dur-press) var(--ease-out); }
+.snowflake circle { stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--ring, 0)); transform: rotate(-90deg); transform-origin: center; opacity: 0; transition: stroke-dashoffset var(--dur-return) ease, opacity var(--dur-return) ease; }
+.snowflake:is([aria-pressed='true'], [aria-busy='true']) { color: var(--ink) !important; }
+.snowflake:is([aria-pressed='true'], [aria-busy='true']) circle { opacity: 1; }
+/* Wide figures of equal width, so nothing shakes while they run. */
+.revs b, .numbers, .card-figure { font-family: var(--font-figures); font-stretch: 112%; font-variant-numeric: tabular-nums; }
+#ui nav { display: flex; gap: 6px; }
+.tab { height: var(--row); padding: 0 11px !important; color: var(--dim) !important; position: relative; transition: color var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+.tab::after { content: ''; position: absolute; left: 11px; right: 11px; bottom: 7px; height: 1px; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-exit) var(--ease-out); }
+.tab[aria-expanded='true'] { color: var(--ink) !important; }
+.tab[aria-expanded='true']::after { transform: none; transition-duration: var(--dur-enter); }
+
+.panel {
+  position: absolute;
+  top: calc(62px + var(--safe-top));
+  right: var(--edge-right);
+  width: 280px;
+  max-height: calc(100dvh - 230px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff40 transparent;
+  padding: 18px 20px 20px;
+  box-sizing: border-box;
+  background: var(--panel);
+  border-radius: 6px;
+  pointer-events: auto;
+  /* Grows out of its tab (`--from`, set when it opens) and goes back there. A transition, so a second click turns it round. */
+  transform-origin: var(--from, 50%) -20px;
+  transition: opacity var(--dur-enter) var(--ease-out), transform var(--dur-enter) var(--ease-out), display var(--dur-exit) allow-discrete;
+}
+.panel[hidden] { opacity: 0; transform: scale(.96); pointer-events: none; transition-duration: var(--dur-exit); }
+@starting-style { .panel:not([hidden]) { opacity: 0; transform: scale(.96); } }
+/* From one tab to the next the ground stays dark: the old words go, the new panel lies down on the old one, then its words come. */
+.swap .panel { transition: opacity 80ms ease, display var(--dur-exit) allow-discrete; }
+.swap .panel:not([hidden]) { z-index: 1; }
+.swap .panel[hidden] { transform: none; transition: opacity 70ms ease 80ms, display var(--dur-exit) allow-discrete; }
+.swap .panel > * { transition: opacity 120ms ease 60ms; }
+.swap .panel[hidden] > * { opacity: 0; transition: opacity 80ms ease; }
+@starting-style {
+  .swap .panel:not([hidden]) { transform: none; }
+  .swap .panel:not([hidden]) > * { opacity: 0; }
+}
+.panel h3 { color: var(--dim); font-size: 13px; margin: 18px 0 8px !important; }
+.panel > h3:first-child, .titled:first-child h3 { margin-top: 0 !important; }
+.note { color: var(--dim); font-size: 13px; text-wrap: pretty; }
+.note:not(:empty) { margin-top: 14px !important; }
+
+/* ---------------------------------------------------------------- controls */
+.choice { display: flex; }
+.choice label { position: relative; display: flex; align-items: center; cursor: pointer; color: var(--dim); transition: color var(--dur-hover) ease; }
+.choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.choice label:has(:checked) { color: var(--ink); }
+.choice.row { gap: 18px; }
+.choice.row label { height: 34px; }
+.choice.row { position: relative; }
+.choice.row span { padding: 2px 0; }
+/* One line that slides to the chosen word: 100 px wide, scaled to its length. */
+.choice .mark { position: absolute; left: 0; bottom: calc(50% - 12px); width: 100px; height: 1px; background: var(--ink); transform-origin: left; pointer-events: none; }
+.choice .mark.placed { transition: transform var(--dur-move) var(--ease-in-out); }
+.choice.list, .choice.paints { flex-direction: column; }
+.choice.list label, .choice.paints label { height: 36px; gap: 12px; }
+.choice.list label::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); opacity: 0; transform: scale(.4); transition: opacity var(--dur-hover) ease, transform var(--dur-enter) var(--ease-out); }
+.choice.list label:has(:checked)::before { opacity: 1; transform: none; }
+.choice.paints label::before { content: ''; width: 20px; height: 20px; border-radius: 50%; background: var(--paint); box-shadow: 0 0 0 1px #ffffff30; }
+.choice.paints label::after { content: ''; position: absolute; left: -4px; top: 50%; width: 28px; height: 28px; margin-top: -14px; box-sizing: border-box; border: 1px solid var(--ink); border-radius: 50%; opacity: 0; transform: scale(.75); transition: opacity var(--dur-hover) ease, transform var(--dur-enter) var(--ease-out); }
+.choice.paints label:has(:checked)::after { opacity: 1; transform: none; }
+/* Pressed, a row of words gives way towards its left edge, or it would seem to slip. */
+:is(.choice label, .toggle, .more) > span { transform-origin: 0 50%; transition: scale var(--dur-press) var(--ease-out); }
+:is(.choice label, .toggle, .more):active > :is(span, i) { scale: var(--press); }
+[data-value='verde_ermes'] { --paint: #14613a; }
+[data-value='viola_pasifae'] { --paint: #55307c; }
+[data-value='rosso_efesto'] { --paint: #a8171b; }
+[data-value='blu_nethuns'] { --paint: #14489c; }
+
+.toggle:not([hidden]) { display: flex !important; width: 100%; height: 38px; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.toggle small { display: block; font-size: 12px; line-height: 1.2; color: var(--dim); }
+/* Switched on, and what it shows is on its way. */
+.toggle[aria-busy='true'] i::after { animation: awaits .6s ease-in-out infinite alternate; }
+@keyframes awaits { to { opacity: .25; } }
+/* Where it is known how far that is, the switch fills. */
+.toggle[aria-busy='true'][style*='--at'] i { background: linear-gradient(var(--dim), var(--dim)) 0 / var(--at) 100% no-repeat; }
+:is(.titled, .pairs:has(.slider)) + .toggle { margin-top: 14px; }
+.toggle[aria-disabled='true'] { height: auto; min-height: 38px; cursor: default; }
+.toggle[aria-disabled='true'] :is(span, i) { color: var(--dim); }
+.toggle[aria-disabled='true'] i { opacity: .4; }
+.toggle i { flex: none; width: 28px; height: 14px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--dim); position: relative; transition: background-color var(--dur-hover) ease, box-shadow var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+.toggle i::after { content: ''; position: absolute; top: 4px; left: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--dim); transition: transform var(--dur-enter) var(--ease-out), background-color var(--dur-hover) ease; }
+.toggle[aria-checked='true'] i { background: var(--ink); box-shadow: none; }
+.toggle[aria-checked='true'] i::after { transform: translateX(14px); background: #0b0b0c; }
+
+.slider { display: grid; grid-template-columns: 1fr auto; row-gap: 2px; margin-top: 14px; }
+.slider output { color: var(--dim); font-variant-numeric: tabular-nums; }
+.slider input { grid-column: 1 / -1; appearance: none; width: 100%; height: 26px; margin: 0; background: none; cursor: pointer; }
+.slider input::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(var(--ink), var(--ink)) 0 / var(--at) 100% no-repeat var(--line); }
+.slider input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -6px; border-radius: 50%; background: var(--ink); }
+
+.state { display: flex; justify-content: space-between; gap: 12px; }
+.state.note:not(:empty) { margin-top: 8px !important; }
+.rate { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.more { display: flex !important; width: 100%; height: 38px; margin-top: 6px !important; align-items: center; justify-content: space-between; }
+.more::after { content: ''; width: 7px; height: 7px; margin: -4px 4px 0 0; box-sizing: border-box; border: solid var(--dim); border-width: 0 1px 1px 0; transform: rotate(45deg); transition: transform var(--dur-move) var(--ease-in-out); }
+.more[aria-expanded='true']::after { transform: translateY(3px) rotate(225deg); }
+.knob h3 { margin: 10px 0 0 !important; }
+.knob .choice.row { gap: 14px; }
+.plain { height: 38px; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 6px; transition: color var(--dur-hover) ease, text-decoration-color var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+.plain:disabled { color: var(--dim) !important; text-decoration-color: #0000; cursor: default !important; }
+.views + .toggle { margin-top: 14px; }
+.views { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.view, .fact { min-height: 36px; text-align: left; color: var(--dim) !important; text-underline-offset: 6px; transform-origin: 0 50%; transition: color var(--dur-hover) ease, text-decoration-color var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+.view { text-decoration: underline 1px #0000; }
+.view[aria-pressed='true'] { color: var(--ink) !important; text-decoration-color: var(--ink); }
+.fact { display: block; width: 100%; padding: 6px 0 !important; line-height: 1.3 !important; }
+
+.keys { display: grid; grid-template-columns: 78px 1fr; gap: 5px 12px; font-size: 13px; }
+.keys dd { color: var(--dim); }
+
+/* ---------------------------------------------------------------- instruments */
+.cluster {
+  /* What stays free at either side of it. */
+  --beside: 24px;
+  --half: min(340px, 50vw - var(--beside));
+  position: absolute;
+  left: 50%;
+  bottom: calc(22px + var(--safe-bottom));
+  transform: translateX(-50%);
+  display: grid;
+  width: calc(2 * var(--half));
+  grid-template: 'start modes revs pedal' 34px 'start scale scale pedal' 56px / 72px 1fr auto 46px;
+  align-items: center;
+  column-gap: 28px;
+}
+#ui header, .cluster { text-shadow: var(--halo); }
+.start { grid-area: start; width: 72px; height: 72px; border-radius: 50%; font-size: 14px !important; background: #15090a !important; box-shadow: inset 0 0 0 2px #c5221f, inset 0 0 0 6px #0b0b0c; position: relative; }
+.start::before { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--red), 0 0 14px #ff55464d; opacity: 0; transition: opacity var(--dur-return) ease; }
+:is(.on, .asks) .start::before { opacity: 1; }
+:is(.start, .tab, .view, .fact, .card-close, .plain:not(:disabled)):active, :is(.spot, .fullscreen, .snowflake):active svg { scale: var(--press); }
+.on .start { background: #a81a18 !important; }
+.cluster .choice { grid-area: modes; font-size: 13px; }
+.cluster .choice span { letter-spacing: .06em; }
+.revs { grid-area: revs; width: 110px; text-align: right; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; contain: layout paint; }
+.revs b { font-size: 24px; font-weight: 500; line-height: 34px; color: var(--ink); }
+.revs b.hot { color: var(--red); }
+
+.hint { position: absolute; left: 0; right: 0; bottom: calc(100% + 10px); text-align: center; font-size: 13px; opacity: 0; transition: opacity var(--dur-exit) ease; }
+.asks .hint { opacity: 1; transition-duration: var(--dur-enter); }
+.scale { grid-area: scale; padding-top: 6px; opacity: .55; transition: opacity var(--dur-return) ease; }
+.on .scale { opacity: 1; }
+.scale .track { position: relative; height: 12px; overflow: hidden; contain: strict; }
+.scale .track i { position: absolute; inset: 0; will-change: transform; }
+.trail { background: #ffffff24; transform-origin: left; transform: scaleX(0); }
+.needle::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--ink); }
+.scale svg { display: block; width: 100%; height: 8px; overflow: visible; }
+.scale .edge { display: none; }
+.scale line { stroke: var(--dim); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.scale line.red { stroke: var(--red); stroke-width: 2px; }
+.numbers { position: relative; height: 16px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.numbers span { position: absolute; top: 2px; transform: translateX(-50%); }
+.numbers .red { color: var(--red); }
+
+.pedal { grid-area: pedal; display: grid; justify-items: center; gap: 4px; font-size: 12px; color: var(--dim); }
+.plate { position: relative; width: 44px; height: 70px; border-radius: 5px; overflow: hidden; background: #161617cc !important; box-shadow: inset 0 0 0 1px var(--line); touch-action: none !important; transition: transform var(--dur-press) var(--ease-out); }
+.plate.held { transform: perspective(200px) rotateX(-9deg); }
+.plate i { position: absolute; inset: 0; background: #edece8; opacity: .8; transform-origin: bottom; transform: scaleY(0); will-change: transform; }
+.plate svg { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: difference; }
+.plate line { stroke: #8d8c88; stroke-width: 2; stroke-linecap: round; }
+
+/* In the seat: the real instruments are in view, so only the pedal stays, at the edge. */
+.cluster > :is(.start, .choice, .revs) { transition: opacity var(--dur-return) ease, background-color var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+.pedal { transition: transform var(--dur-far) var(--ease-in-out); }
+.seated:not(.near, .asks, :has(:focus-visible)) > :is(.start, .choice, .revs, .scale) { opacity: 0; pointer-events: none !important; transition-duration: var(--dur-exit); }
+.seated:not(.near, .asks, :has(:focus-visible)) > .choice * { pointer-events: none !important; }
+@media (min-width: 761px) and (min-height: 480.02px) { .seated .pedal { transform: translateX(calc(50vw - var(--half) - 24px - var(--safe-right))); } }
+/* Fingers have no "near": start and mode stay for them. */
+@media (hover: none) { .cluster.seated > :is(.start, .choice) { opacity: 1; pointer-events: auto !important; } .cluster.seated > .choice * { pointer-events: auto !important; } }
+
+/* ---------------------------------------------------------------- over the car */
+.pins { position: absolute; inset: 0; pointer-events: none; }
+.pin { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; }
+.pin::before { content: ''; position: absolute; inset: 14px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 3px #0008; background: #0006; transition: transform var(--dur-enter) var(--ease-out), background-color var(--dur-hover) ease; }
+.pin { transition: opacity var(--dur-enter) var(--ease-out), display var(--dur-exit) allow-discrete; }
+.pin[hidden] { opacity: 0; transition-duration: var(--dur-exit); }
+.pin[hidden]::before { transform: scale(.8); }
+@starting-style { .pin:not([hidden]) { opacity: 0; } .pin:not([hidden])::before { transform: scale(.8); } }
+.pin[aria-expanded='true']::before { transform: scale(1.3); background: var(--ink); }
+/* The outer box follows the pin every frame, the inner one comes out of it. */
+.card { position: absolute; left: 0; top: 0; width: 300px; transition: display var(--dur-exit) allow-discrete; }
+.card-body { position: relative; box-sizing: border-box; padding: 16px 20px 18px; background: var(--panel); border-radius: 6px; pointer-events: auto; transform-origin: -26px 50%; transition: opacity var(--dur-enter) var(--ease-out), transform var(--dur-enter) var(--ease-out); }
+.card.leftward .card-body { transform-origin: calc(100% + 26px) 50%; }
+.card[hidden] .card-body { opacity: 0; transform: scale(.95); pointer-events: none; transition-duration: var(--dur-exit); }
+@starting-style { .card:not([hidden]) .card-body { opacity: 0; transform: scale(.95); } }
+.card-figure { display: block; font-size: 24px; font-weight: 500; margin-bottom: 4px; }
+.card h2 { font-size: 13px; padding-right: 20px; text-wrap: balance; }
+.card p { margin-top: 8px !important; color: #cfcec9; text-wrap: pretty; user-select: text; }
+.card .plain { margin: 6px 0 -8px; }
+.card-close { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; font-size: 18px !important; color: var(--dim) !important; transition: color var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+/* What the two gears do while a shift is shown. */
+.shift { position: absolute; inset: 0; pointer-events: none; text-shadow: var(--halo); transition: opacity var(--dur-enter) ease, display var(--dur-exit) allow-discrete; }
+.shift[hidden] { opacity: 0; transition-duration: var(--dur-exit); }
+@starting-style { .shift:not([hidden]) { opacity: 0; } }
+.shift .gear { position: absolute; left: 0; top: 0; width: 160px; margin-left: -80px; text-align: center; color: var(--dim); transition: color var(--dur-return) ease; }
+.shift .gear:not(.free) { color: var(--ink); }
+.shift .gear b { display: block; font: 500 22px/1.25 var(--font-figures); font-stretch: 112%; }
+.shift .gear span { font-size: 18px; }
+.shift p { position: absolute; left: 0; right: 0; bottom: calc(28px + var(--safe-bottom)); width: fit-content; max-width: calc(100% - 32px); box-sizing: border-box; margin: 0 auto !important; padding: 10px 14px; background: var(--panel); border-radius: 6px; text-align: center; text-shadow: none; }
+/* A ring with its sign, 44 px to hit, and a word beside it. Dark inside and round the edge, so it reads on paint and on light alike. */
+.spots { position: absolute; inset: 0; pointer-events: none; }
+#ui .spot:not([hidden]) { display: flex; }
+#ui .spot { align-items: center; height: 44px; font-size: 13px; text-shadow: 0 0 2px #000, 0 0 6px #000c; white-space: nowrap; }
+.spot i { flex: none; display: grid; place-items: center; width: 44px; height: 44px; }
+.spot svg { width: 28px; height: 28px; padding: 6px; box-sizing: border-box; border-radius: 50%; background: #0b0b0cb8; box-shadow: 0 0 0 1.25px var(--ink), 0 0 0 2.5px #0007; transition: background-color var(--dur-hover) ease, color var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+.spot path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* The sign bends over from open to close: both are one stroke of three points. */
+.spot path { transition: d var(--dur-move) var(--ease-in-out); }
+.spot span { margin-left: -2px; padding-right: 8px; }
+.spots > .spot { position: absolute; left: -22px; top: -22px; opacity: 0; transition: opacity var(--dur-exit) var(--ease-out), display var(--dur-exit) allow-discrete; }
+.spot i { transition: transform var(--dur-exit) var(--ease-out); }
+:is(.spots > .spot, .cabin[hidden]) i { transform: scale(.85); }
+:is(.spot.shown, .cabin:not([hidden]) .spot) i { transition-duration: var(--dur-enter); }
+#ui .spots > .spot:not(.shown) { pointer-events: none; }
+.spots > .spot.shown { opacity: 1; transition-duration: var(--dur-enter); }
+.spots > .spot.shown i { transform: none; }
+@starting-style { .spots > .spot.shown { opacity: 0; } .spots > .spot.shown i { transform: scale(.85); } }
+.spots > .spot.left { flex-direction: row-reverse; left: auto; right: calc(100% - 22px); }
+.spot.left span { margin: 0 -2px 0 0; padding: 0 0 0 8px; }
+.cabin { position: absolute; left: calc(14px + var(--safe-left)); top: 50%; transform: translateY(-50%); display: grid; justify-items: start; gap: 4px; transition: opacity var(--dur-enter) var(--ease-out), display var(--dur-exit) allow-discrete; }
+.cabin[hidden] { opacity: 0; pointer-events: none; transition-duration: var(--dur-exit); }
+@starting-style { .cabin:not([hidden]) { opacity: 0; } .cabin:not([hidden]) i { transform: scale(.85); } }
+.cabin.right { left: auto; right: calc(14px + var(--safe-right)); justify-items: end; }
+.cabin.right .spot { flex-direction: row-reverse; }
+.cabin.right .spot span { margin: 0 -2px 0 0; padding: 0 0 0 8px; }
+.receipt { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink); pointer-events: none; transition: opacity var(--dur-exit) ease, display var(--dur-exit) allow-discrete; }
+.receipt[hidden] { opacity: 0; }
+.focus-ring { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--ink), 0 0 2px #0008; pointer-events: none; opacity: 0; transition: opacity var(--dur-return) ease; }
+.focus-ring.shown { opacity: .85; transition: opacity var(--dur-hover) ease; animation: land var(--dur-return) var(--ease-out); }
+@keyframes land { from { scale: 1.5; } }
+.notice { position: absolute; top: calc(74px + var(--safe-top)); left: var(--edge-left); max-width: 300px; padding: 10px 14px; background: var(--panel); border-radius: 6px; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity var(--dur-exit) var(--ease-out), transform var(--dur-exit) var(--ease-out), visibility 0s var(--dur-exit); }
+/* The second one waits below the first. */
+.notice.shown + .notice { margin-top: 64px; }
+.notice.shown { opacity: 1; visibility: visible; transform: none; transition: opacity var(--dur-enter) var(--ease-out), transform var(--dur-enter) var(--ease-out), visibility 0s; }
+
+/* A finger leaves :hover behind after its tap, so only for pointers that can hover. */
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover { color: var(--ink) !important; }
+  .choice label:hover { color: var(--ink); }
+  .view:hover, .fact:hover { color: var(--ink) !important; }
+  .start:hover { background: #3a0f0f !important; }
+  .plate:hover { box-shadow: inset 0 0 0 1px #ffffff60; }
+  .pin:hover::before { transform: scale(1.3); background: var(--ink); }
+  .card-close:hover { color: var(--ink) !important; }
+  .spot:hover svg { background: var(--ink); color: #0b0b0c; }
+}
+
+/* The panel clears the instruments sideways, so it may use the whole height. */
+@media (min-width: 1300px) { .panel { max-height: calc(100dvh - 84px - var(--safe-top) - var(--safe-bottom)); } }
+
+/* ---------------------------------------------------------------- phones, upright and lying: a panel leaves as much of the car free as it can */
+@media (max-width: 760px), (max-height: 480px) and (orientation: landscape) {
+  .panel { padding: 6px 16px 8px; }
+  .pairs, .choice.list, .choice.paints, .facts, .advanced:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
+  .choice.list, .choice.paints { column-gap: 4px; }
+  .choice.list label { gap: 7px; }
+  .facts > h3, .advanced > :is(.wide, .note, .plain) { grid-column: 1 / -1; }
+  .facts { align-items: center; }
+  .titled { display: grid; grid-template-columns: 66px 1fr; }
+  .titled + .titled, .pairs + .titled, .views + .toggle { margin-top: 6px; }
+  .titled h3 { margin: 0 !important; line-height: var(--row); }
+  .views { grid-template-columns: repeat(3, auto); justify-content: space-between; }
+  .panel > .choice.list { grid-template-columns: repeat(3, 1fr); }
+  .slider { margin-top: 6px; }
+  .note:not(:empty) { margin-top: 6px !important; }
+  .more { margin-top: 0 !important; }
+}
+
+/* ---------------------------------------------------------------- narrow windows: thumbs at the bottom. `NARROW` in layout.ts */
+@media (max-width: 760px) and (not ((max-height: 480px) and (orientation: landscape))) {
+  #ui { --instruments: calc(192px + var(--safe-bottom)); }
+  #ui header { position: static; padding: calc(14px + var(--safe-top)) 16px 14px; }
+  #ui nav { position: absolute; z-index: 1; left: 0; right: 0; bottom: var(--instruments); justify-content: space-between; padding: 0 8px; gap: 0; }
+  .tab { height: 44px; padding: 0 8px !important; }
+  .tab::after { left: 8px; right: 8px; bottom: 9px; }
+  .tab[data-panel='keys'] { display: none; }
+  .panel { top: auto; bottom: 48px; left: 12px; right: 12px; width: auto; max-height: calc(100dvh - var(--instruments) - 120px - var(--safe-top)); transform-origin: var(--from, 50%) calc(100% + 20px); }
+  /* "Advanced" fits without scrolling, too: one row of levels, the limit beside its heading. "Auto" on top is the way back. */
+  #panel-picture > .choice.list { grid-template-columns: repeat(5, auto); justify-content: space-between; }
+  .knob h3 { margin-top: 4px !important; }
+  .advanced > .knob:nth-last-of-type(1) { display: flex; justify-content: space-between; align-items: center; }
+  .advanced > .plain { display: none; }
+  /* It takes what is empty above and below it. */
+  #panel-picture > .toggle { margin: -5px 0; }
+  .cluster { bottom: calc(16px + var(--safe-bottom)); width: calc(100% - 32px); grid-template: 'modes modes revs' 36px 'scale scale scale' 48px 'start . pedal' 92px / 76px 1fr 110px; column-gap: 10px; }
+  /* Above the tabs, which sit between the bar and the picture here. */
+  .hint { bottom: calc(100% + 50px); }
+  .start { width: 76px; height: 76px; }
+  .pedal { justify-self: end; }
+  .pedal span { display: none; }
+  .plate { width: 92px; height: 92px; }
+  .card { top: auto; bottom: calc(var(--instruments) + 52px); left: 12px; right: 12px; width: auto; transform: none !important; }
+  .card .card-body, .card.leftward .card-body { transform-origin: 50% 100%; }
+  .notice { left: 12px; top: calc(52px + var(--safe-top)); }
+}
+
+/* ---------------------------------------------------------------- fullscreen */
+:is(.fullscreen, .rotate) { width: 40px; padding: 0 !important; display: grid; place-items: center; }
+:is(.fullscreen, .rotate)::after { content: none; }
+:is(.fullscreen, .rotate) svg { width: 18px; height: 18px; overflow: visible; transition: scale var(--dur-press) var(--ease-out); }
+:is(.fullscreen, .rotate) path { fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; transition: d var(--dur-move) var(--ease-in-out); }
+/* Fingers only. */
+@media not (any-pointer: fine) {
+  /* No hand on a mouse, no eyes 60 cm away, and daylight: words on the car are brighter and stand on more black. */
+  #ui { --dim: #d9d8d3; --halo: 0 0 2px #000, 0 0 2px #000, 0 0 4px #000, 0 0 7px #000, 0 0 14px #000; }
+  .panel, .card { --dim: #a9a8a3; }
+  .scale { opacity: .85; }
+  /* The picture grows a little darker towards the two edges with words. In the dark hall that is not to be seen, on bare carbon it is
+     what makes them readable. Two gradients laid over it, which costs next to nothing; a filter would cost time in every frame. */
+  #ui header::before, .cluster::before { content: ''; position: absolute; z-index: -1; pointer-events: none; }
+  #ui header::before { inset: 0 0 -14px; background: linear-gradient(#000b, #0008 50%, #0000); }
+  .cluster { isolation: isolate; }
+  .cluster::before { inset: -24px -100vw -60px; background: linear-gradient(#0000, #0007 60%, #000a); }
+  .scale .edge { display: inline; stroke: #000a; stroke-width: 4px; }
+  #ui .spot { text-shadow: var(--halo); }
+  .way-back { color: var(--ink); }
+  .tab { min-width: 40px; }
+  /* There are no keys to help with. */
+  .tab[data-panel='keys'] { display: none; }
+  :root { --row: 44px; }
+  .choice.list label, .choice.paints label, .toggle, .view, .fact, .more, .plain, .choice.row label { min-height: 44px; }
+  .knob .choice.row { gap: 4px; }
+  .knob .choice.row label { min-width: 40px; }
+  .slider input { height: 40px; }
+  .card-close { width: 44px; height: 44px; top: 0; right: 0; }
+  /* Under the left thumb, beside the instruments. */
+  .cluster { --beside: calc(72px + max(var(--safe-left), var(--safe-right))); }
+  #ui :is(.fullscreen, .rotate) { position: fixed; left: calc(14px + var(--safe-left)); bottom: calc(14px + var(--safe-bottom)); width: 48px; height: 48px; color: var(--ink) !important; }
+  #ui .rotate { bottom: calc(66px + var(--safe-bottom)); }
+  :is(.fullscreen, .rotate) svg { width: 30px; height: 30px; padding: 7px; box-sizing: border-box; border-radius: 50%; background: #0b0b0cb8; box-shadow: 0 0 0 1.25px var(--ink), 0 0 0 2.5px #0007; }
+}
+@media (max-width: 760px) and (not ((max-height: 480px) and (orientation: landscape))) {
+  /* The name alone is at the top here, and the header has no place of its own. The tabs stand on the instruments' gradient. */
+  #ui header::before { bottom: auto; height: calc(64px + var(--safe-top)); }
+  .cluster::before { top: -76px; }
+}
+/* Upright: between start and throttle. */
+@media (max-width: 760px) and (not ((max-height: 480px) and (orientation: landscape))) and (not (any-pointer: fine)) {
+  #ui :is(.fullscreen, .rotate) { left: calc(50% - 72px); bottom: calc(38px + var(--safe-bottom)); }
+  #ui .rotate { left: calc(50% - 14px); }
+  #ui .fullscreen:is(:only-of-type, :has(+ [hidden])) { left: calc(50% - 41px); }
+}
+/* Its words are longer than the names of the finishes. */
+/* An upright tablet has no room for the snowflake beside tabs as wide as elsewhere. */
+@media (min-width: 761px) and (max-width: 900px) and (min-height: 480.02px) { header:has(.snowflake) nav { gap: 0; } header:has(.snowflake) .tab { padding: 0 8px !important; white-space: nowrap; } header:has(.snowflake) .tab::after { left: 8px; right: 8px; } }
+@media (max-width: 400px) { #panel-body .choice.list { grid-template-columns: auto auto; justify-content: space-between; } }
+@media (max-width: 420px) { .tab { padding: 0 5px !important; font-size: 13px !important; white-space: nowrap; } .tab::after { left: 5px; right: 5px; } }
+@media (max-width: 360px) { .tab { font-size: 12px !important; } .cluster .choice { gap: 12px; } }
+
+/* ---------------------------------------------------------------- a phone lying down. `LOW` in layout.ts */
+@media (max-height: 480px) and (orientation: landscape) {
+  :root { --row-top: 4px; }
+  #ui { --top: calc(var(--row-top) + var(--row) + 4px + var(--safe-top)); --foot: max(10px, var(--safe-bottom)); }
+  /* From the tabs to the lower edge, in columns. The instruments it lies on (`crowding`) go meanwhile: half a scale says nothing,
+     and a throttle beside a list would be pressed by mistake. Start and the drive modes stay under the left thumb. */
+  .panel { top: var(--top); width: 364px; max-height: calc(100dvh - var(--top) - var(--foot)); }
+  :is(#panel-views, #panel-picture) { width: 320px; }
+  #ui.crowding .cluster > :is(.revs, .scale, .pedal), #ui.reading .cluster > * { opacity: 0; visibility: hidden; transition: opacity var(--dur-exit) ease, visibility 0s var(--dur-exit); }
+  .cluster > :is(.start, .choice, .revs, .scale, .pedal) { transition: opacity var(--dur-return) ease, visibility 0s, background-color var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+  .choice.list label, .choice.paints label, .choice.row label, .toggle, .view, .fact, .more, .plain { min-height: 40px; }
+  /* Across the page, so that the throttle is under the right thumb. */
+  .cluster { left: var(--beside); right: var(--edge-right); bottom: max(12px, var(--safe-bottom)); width: auto; transform: none; column-gap: 14px; }
+  /* The card has the place of the panel. */
+  .card { top: var(--top); left: auto; right: var(--edge-right); width: min(330px, 46vw); transform: none !important; }
+  .card.leftward { left: var(--edge-left); right: auto; }
+  .card-body { max-height: calc(100dvh - var(--top) - var(--foot)); overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 14px; }
+  .card .card-body { transform-origin: 0 50%; }
+  .card.leftward .card-body { transform-origin: 100% 50%; }
+  .shift p { top: calc(12px + var(--safe-top)); bottom: auto; }
+  .shift .gear b { font-size: 17px; }
+  .shift .gear span { font-size: 14px; }
+  .cabin { top: max(var(--top), 50% - 72px); transform: none; }
+  .notice { top: var(--top); }
+}
+@media (max-height: 480px) and (orientation: landscape) and (not (any-pointer: fine)) {
+  .cluster { --beside: calc(74px + var(--safe-left)); grid-template-columns: 72px 1fr auto 60px; }
+  .plate { width: 60px; }
+}
+/* Here a panel reaches the drive modes too. */
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 780px) {
+  #ui.crowding .cluster > .choice { opacity: 0; visibility: hidden; transition: opacity var(--dur-exit) ease, visibility 0s var(--dur-exit); }
+}
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 820px) { header:has(.snowflake) nav { gap: 0; } header:has(.snowflake) .tab { padding: 0 5px !important; } header:has(.snowflake) .tab::after { left: 5px; right: 5px; } }
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 720px) {
+  #ui h1 { font-size: 12px; }
+  #ui nav { gap: 0; }
+  .tab { padding: 0 8px !important; }
+  .tab::after { left: 8px; right: 8px; }
+  .panel { width: 348px; padding: 6px 12px 8px; }
+}
+
+/* ---------------------------------------------------------------- About, the copied address, the frame rate */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.about { flex: none; width: var(--row); height: var(--row); margin: -4px 0; color: var(--dim) !important; transition: color var(--dur-hover) ease; }
+.about svg { display: block; width: 28px; height: 28px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; filter: drop-shadow(0 0 2px #000); transition: scale var(--dur-press) var(--ease-out); }
+.about:active svg { scale: var(--press); }
+.about[aria-expanded='true'] { color: var(--ink) !important; }
+@media (hover: hover) { .about:hover { color: var(--ink) !important; } }
+/* Under its mark, beside the name. */
+#panel-about { left: var(--edge-left); right: auto; width: 360px; }
+/* The two buttons of the driver's seat stand where the card lies. */
+@media (min-width: 761px) and (min-height: 481px) { #ui:has(> #panel-about:not([hidden]), > * > #panel-about:not([hidden])) .cabin:not(.right) { display: none; opacity: 0; } }
+#panel-about h2 { font-size: 15px; font-family: var(--font-heading); letter-spacing: -.02em; padding-right: 24px; }
+#panel-about > p { margin-top: 10px; color: #cfcec9; text-wrap: pretty; }
+.hood { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+.hood dt { color: var(--dim); }
+.hood dd, .sizes span:last-child { font-variant-numeric: tabular-nums; }
+.sizes { list-style: none; margin: 6px 0 0; padding: 0 0 0 12px; border-left: 1px solid var(--line); font-size: 13px; color: var(--dim); }
+.sizes li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.sizes span:last-child { white-space: nowrap; }
+.sizes small { display: block; font-size: 12px; line-height: 1.25; }
+#panel-about .links { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; margin-top: 10px; }
+#panel-about a { display: flex; align-items: center; min-height: 34px; color: var(--ink); pointer-events: auto; text-decoration: underline 1px var(--line); text-underline-offset: 6px; transition: text-decoration-color var(--dur-hover) ease; }
+@media (hover: hover) { #panel-about a:hover { text-decoration-color: var(--ink); } }
+.copy { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; }
+.copied { color: var(--dim); }
+.address { flex: 1 0 100%; height: 36px; padding: 0 10px; box-sizing: border-box; min-width: 0; border: 1px solid #ffffff66; border-radius: 4px; background: #000; color: var(--ink); font: inherit; font-size: 16px; user-select: text; -webkit-user-select: text; }
+.address::selection { background: var(--ink); color: #000; }
+#panel-about .fan { margin-top: 16px; font-size: 13px; color: var(--dim); }
+/* Where nothing else stands. It stays while the page hides itself, for recordings, and goes with H. */
+.fps { position: absolute; left: var(--edge-left); bottom: calc(22px + var(--safe-bottom)); font-size: 13px; line-height: 20px; color: var(--ink); text-shadow: var(--halo); font-variant-numeric: tabular-nums; white-space: nowrap; transition: opacity var(--dur-return) ease; }
+#ui:is(.away, .arriving) > .fps { opacity: 0; }
+@media not (any-pointer: fine) {
+  #panel-about a { min-height: 44px; }
+  /* The left corner below belongs to the thumb. */
+  .fps { top: calc(var(--row-top) + var(--row) + 6px + var(--safe-top)); bottom: auto; }
+  #ui:has(> .fps) #panel-about { top: calc(86px + var(--safe-top)); }
+}
+@media (max-width: 760px) and (not ((max-height: 480px) and (orientation: landscape))) {
+  #panel-about { z-index: 1; bottom: calc(var(--instruments) + 48px); left: 12px; right: 12px; width: auto; transform-origin: 50% 100%; }
+  #ui:has(> .fps) #panel-about { top: auto; }
+  .fps { top: calc(14px + var(--safe-top)); bottom: auto; left: auto; right: calc(16px + var(--safe-right)); line-height: var(--row); }
+}
+/* No room for it beside the snowflake. */
+@media (max-width: 380px) { .fps { top: calc(14px + var(--row) + var(--safe-top)); line-height: 20px; } }
+@media (max-height: 480px) and (orientation: landscape) {
+  /* Where the other panels are: Start stays free under the left thumb, and so does the frame rate. */
+  #panel-about, #ui:has(> .fps) #panel-about { top: var(--top); left: auto; right: var(--edge-right); width: 364px; }
+  .fps { top: var(--top); bottom: auto; }
+  #ui:has(> .fps) > .notice { margin-top: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Fades stay, nothing travels or grows. */
+  #ui *, #ui *::before, #ui *::after { transition-property: opacity, visibility, display, color, background-color !important; animation-duration: .01ms !important; }
+  #ui :is(.panel, .card-body, .spot i, .notice), #ui .pin::before { transform: none !important; }
+  #ui :active, #ui :active :is(svg, span, i) { scale: none !important; }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "svj-audio"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib: loaded by the AudioWorklet; rlib: native WAV rendering and tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+svj-core.workspace = true
+
+[dev-dependencies]
+bytemuck.workspace = true
+svj-sim.workspace = true

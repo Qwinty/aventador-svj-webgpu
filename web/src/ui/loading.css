@@ -1,0 +1,36 @@
+/* The loading screen. Only opacity and transform move, so the compositor goes on while the page computes. */
+#ui > .loading { position: absolute; inset: 0; z-index: 9; display: block; background: none; overflow: hidden; opacity: 1; }
+.loading::before { content: ''; position: absolute; inset: 0; background: #000; }
+/* The first picture of the car lies exactly under it. Whatever lies over the car costs frames, so all but the lines goes quickly.
+   Line and note, which are small, go when they have finished (progress.ts). */
+#ui > .loading.done::before, #ui > .loading.done > :not(.progress) { opacity: 0; visibility: hidden; transition: opacity var(--dur-return) ease, visibility 0s var(--dur-return); }
+/* The lines stay until there is light to see the car by, and are gone when the camera sets off. */
+#ui > .loading.done > .sheet { visibility: visible; transition: opacity var(--lines) cubic-bezier(.5, 0, .7, .4); }
+/* Where the page's own heading stands afterwards. */
+.loading-name { position: absolute; left: var(--edge-left); top: calc(var(--row-top) + var(--safe-top)); line-height: var(--row); font-family: var(--font-heading); font-size: 15px; letter-spacing: -.02em; }
+/* Round shapes, rings, glow and halo, too faint to see: in a new browser their first drawing takes 40 ms of shader compilation.
+   Here nothing moves yet; with the controls themselves it stopped the lines just before the car came. */
+.loading-shapes { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; opacity: .004; border-radius: 50%; background: #15090a; box-shadow: inset 0 0 0 2px #c5221f, 0 0 14px #ff55464d; text-shadow: var(--halo); }
+.loading-shapes::before { content: ''; position: absolute; inset: 14px; border-radius: 5px; background: #0b0b0cb8; box-shadow: 0 0 0 1.25px var(--ink), 0 0 0 2.5px #0007; }
+/* With fingers the start screen follows at once and has these words elsewhere. */
+@media not (any-pointer: fine) { #first > * { opacity: 0; } }
+
+/* ---------------------------------------------------------------- drawing */
+/* How its lines appear is reveal-worker.ts. */
+.sheet { position: absolute; }
+
+@media (prefers-reduced-motion: reduce) {
+  #ui > .loading.done > .sheet { transition: opacity .3s ease; }
+  #ui.ended > .loading { transition-duration: .3s; }
+}
+
+/* ---------------------------------------------------------------- the controls come in shortly before the entrance is over */
+#ui.arriving > :is(header, .spots, .pins, .cluster) { opacity: 0; visibility: hidden; transition: none; }
+/* Drawn once, too faint to see, while the loading screen is still up: in a new browser its first shadows and round shapes take
+   100 ms of shader compilation, which would otherwise stop the picture when the controls come in. */
+#ui.arriving:has(> .loading:not(.done)) > :is(header, .spots, .pins, .cluster) { opacity: .004; visibility: visible; z-index: 10; pointer-events: none; }
+/* The car is still settling. They do not wait for that, as they do while a visitor turns it. */
+#ui.arrived:not(.away) > :is(header, .spots, .pins, .cluster) { opacity: 1; visibility: visible; transition: opacity var(--dur-return) ease, visibility 0s; }
+#ui:is(.arrived, .ended):not(.away) > .cluster { transition-delay: 100ms; }
+/* Ended by hand: whatever is left of the loading screen goes at once, for the car now moves under it. */
+#ui.ended > .loading { opacity: 0; transition: opacity var(--dur-exit) ease; }

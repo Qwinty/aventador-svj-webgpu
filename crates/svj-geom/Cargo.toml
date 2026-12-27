@@ -1,0 +1,12 @@
+[package]
+name = "svj-geom"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+svj-core.workspace = true
+# Pivots and tooth counts that svj-core does not define (see svj-sim's public constants).
+svj-sim.workspace = true
+glam.workspace = true
+bytemuck.workspace = true

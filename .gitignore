@@ -1,0 +1,21 @@
+# Build & runtime outputs
+/target/
+/web/node_modules/
+/web/dist/
+/web/pkg/
+/artifacts/
+/gauntlet/
+*.wasm
+
+# Python & OS noise
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+/web/public/wasm/
+
+# Claude Code, this machine only
+/.claude/settings.local.json

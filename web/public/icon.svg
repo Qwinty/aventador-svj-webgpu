@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The Y of the daytime running light, on the page's black. Written by hand. -->
+  <path d="M0 0h512v512H0z"/>
+  <path fill="none" stroke="#edece8" stroke-width="26" stroke-linejoin="bevel" d="M128 152 256 268 384 152M256 268V384"/>
+</svg>

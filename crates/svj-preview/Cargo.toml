@@ -1,0 +1,16 @@
+[package]
+name = "svj-preview"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+default-run = "svj-preview"
+description = "Native CPU preview, geometry checks and ABI generator. Never shipped."
+
+[dependencies]
+svj-core.workspace = true
+svj-geom.workspace = true
+svj-sim.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+rayon = "1"
+png = "0.17"

@@ -1,0 +1,25 @@
+# For Cloudflare, which reads this file and does not serve it (docs/DEPLOY.md). Where two rules give the same header it joins both
+# values, so no path may get Cache-Control twice.
+
+# Without these two no browser gives the page the memory that it shares with its sound: nothing runs then.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+
+# Their names change with what is in them.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# These keep their names, so each visit asks whether they are still the same.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/wasm/*
+  Cache-Control: public, max-age=0, must-revalidate
+/og-preview.jpg
+  Cache-Control: public, max-age=0, must-revalidate
+/icon.svg
+  Cache-Control: public, max-age=0, must-revalidate
+/manifest.json
+  Cache-Control: public, max-age=0, must-revalidate

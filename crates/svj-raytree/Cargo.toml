@@ -1,0 +1,15 @@
+[package]
+name = "svj-raytree"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Better ray trees for the page: a long triangle may sit in two boxes."
+
+[dependencies]
+glam.workspace = true
+
+[dev-dependencies]
+bytemuck.workspace = true
+svj-core.workspace = true
+svj-sim.workspace = true
+rayon = "1"

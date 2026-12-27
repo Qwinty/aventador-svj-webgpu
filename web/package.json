@@ -1,0 +1,18 @@
+{
+  "name": "svj-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm": "node scripts/build-wasm.mjs",
+    "dev": "bun run wasm && vite",
+    "typecheck": "tsc --noEmit && node scripts/shaders.mjs",
+    "build": "bun run wasm && bun run typecheck && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@webgpu/types": "0.1.74",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "webgpu": "0.6.2"
+  }
+}

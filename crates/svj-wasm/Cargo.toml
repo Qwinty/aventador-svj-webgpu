@@ -1,0 +1,15 @@
+[package]
+name = "svj-wasm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+svj-core.workspace = true
+svj-geom.workspace = true
+svj-raytree.workspace = true
+svj-sim.workspace = true
+bytemuck.workspace = true

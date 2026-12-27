@@ -1,0 +1,29 @@
+/* The page of a browser without WebGPU (fallback.ts). It stands in #fatal, whose colours and fonts are in ui.css. */
+#fatal.fallback { display: block; overflow-y: auto; padding: calc(24px + var(--safe-top)) calc(20px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(20px + var(--safe-left)); box-sizing: border-box; background: #000; text-align: left; }
+#fatal.fallback[hidden] { display: none; }
+.fallback .fallback-card { display: flex; flex-direction: column; min-height: 100%; max-width: 640px; justify-content: center; }
+/* The hall around the car is black, and what the floor mirrors fades into it: the picture has no edge. */
+.fallback img { display: block; width: 100%; height: auto; margin-bottom: 8px; mask-image: linear-gradient(#000 62%, transparent 98%), linear-gradient(90deg, transparent, #000 8% 92%, transparent); mask-composite: intersect; }
+.fallback h1 { margin: 0 0 8px; font-size: 20px; outline: none; }
+.fallback h2 { margin: 24px 0 6px; font-size: 16px; font-weight: 500; }
+.fallback p { margin: 0; font-size: 16px; line-height: 1.5; color: #cfcec9; text-wrap: pretty; }
+.fallback .ways { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-top: 24px; }
+.fallback .copy { display: contents; }
+#fatal.fallback .plain { display: inline-flex; align-items: center; height: 44px; margin: 0; padding: 0 20px; box-sizing: border-box; border: 1px solid #ffffff66; border-radius: 6px; color: inherit; font-size: 16px; text-decoration: none; transition: border-color var(--dur-hover) ease, scale var(--dur-press) var(--ease-out); }
+#fatal.fallback .plain:active { scale: var(--press); }
+#fatal.fallback .plain:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+/* Behind the buttons and always there: a screen reader tells only what changes in a box it knows. */
+.fallback .copied { order: 1; align-self: center; }
+.fallback .address { order: 2; font-size: 16px; }
+@media (hover: hover) { #fatal.fallback .plain:hover { border-color: var(--ink); } }
+/* A phone lying down: picture and words side by side. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .fallback .fallback-card { display: grid; grid-template-columns: 5fr 6fr; column-gap: 24px; max-width: 900px; align-content: center; }
+  .fallback img { grid-row: 1 / 9; align-self: center; }
+  #fatal.fallback { padding-block: calc(12px + var(--safe-top)) calc(12px + var(--safe-bottom)); }
+  .fallback h1 { font-size: 17px; margin-bottom: 4px; }
+  .fallback h2 { margin: 10px 0 2px; }
+  .fallback p { font-size: 14px; line-height: 1.4; }
+  .fallback .ways { margin-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { #fatal.fallback .plain:active { scale: none; } }

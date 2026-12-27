@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/svj-core",
+  "crates/svj-geom",
+  "crates/svj-raytree",
+  "crates/svj-sim",
+  "crates/svj-audio",
+  "crates/svj-wasm",
+  "crates/svj-preview",
+  "crates/svj-lint",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+glam = { version = "0.30", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive", "wasm_simd"] }
+svj-core = { path = "crates/svj-core" }
+svj-geom = { path = "crates/svj-geom" }
+svj-raytree = { path = "crates/svj-raytree" }
+svj-sim = { path = "crates/svj-sim" }
+svj-audio = { path = "crates/svj-audio" }
+
+# Geometry generation and DSP are unusably slow unoptimised.
+[profile.dev]
+opt-level = 2
+[profile.test]
+opt-level = 2
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
