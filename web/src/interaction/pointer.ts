@@ -1,7 +1,7 @@
 // Mouse and touch on the canvas: hover, click, head turning in the seat, pinch.
 import type { CameraState, Vec3 } from '../contracts';
 import { targetInBoxes } from './boxes';
-import type { Controls } from './controls';
+import { isKeyOfCar, type Controls } from './controls';
 import { inHole, onReverseKey, targetOf, type TargetName } from './targets';
 
 /** A press that travels further, lasts longer or gains a second finger is not a click. */
@@ -11,17 +11,22 @@ const CLICK_MS = 600;
 const MOVED_ON_PX = 24;
 /** A click is answered within this time even when the graphics card is busy and its ray is late. */
 const ANSWER_MS = 450;
+/** The second click of a double-click, which belongs to the camera, does not close again what the first has opened. */
+const DOUBLE_MS = 400;
 
 export function bindPointer(controls: Controls): void {
   const { app, director, attention } = controls;
   const { canvas } = app;
   const touches = new Map<number, { x: number; y: number }>();
-  let press: { id: number; x: number; y: number; t: number; slack: number } | null = null;
+  /** `calm`: `Controls.calm` when it began. */
+  let press: { id: number; x: number; y: number; t: number; slack: number; calm: boolean } | null = null;
   let pinch: { camera: CameraState; spread: number; x: number; y: number } | null = null;
   /** The right button, or the left one with Shift, has begun to move the picture. */
   let panning = false;
   let cursor: { x: number; y: number } | null = null;
   let pressed = { x: 0, y: 0 };
+  /** The last click that moved a part. */
+  let answered: { target: TargetName | null; t: number; x: number; y: number } = { target: null, t: -Infinity, x: 0, y: 0 };
   let picking = false;
   let repick = false;
   /** What the hover ray found, valid while the cursor rests and nothing moves. */
@@ -33,7 +38,8 @@ export function bindPointer(controls: Controls): void {
     const [x0, y0, z0] = hit.position;
     const at: Vec3 = [x0, y0 - controls.lift.raised, z0];
     if (onReverseKey(hit.part, at)) return 'reverse';
-    return targetOf(hit.part) ?? (['deck', 'hood'] as const).find((lid) => inHole(lid, at)) ?? null;
+    // An open front lid is there to be clicked itself; what lies under it does not close it.
+    return targetOf(hit.part) ?? (['deck', 'hood'] as const).find((lid) => inHole(lid, at) && !(lid === 'hood' && controls.openings.isOpen(lid))) ?? null;
   };
 
   /** What a click hit: known from hovering, else from a ray, else from the boxes when the ray is late or lost. */
@@ -103,7 +109,7 @@ export function bindPointer(controls: Controls): void {
         return;
       }
     }
-    press = e.button === 0 && touches.size < 2 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, slack: CLICK_PX[e.pointerType as keyof typeof CLICK_PX] ?? 5 } : null;
+    press = e.button === 0 && touches.size < 2 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, slack: CLICK_PX[e.pointerType as keyof typeof CLICK_PX] ?? 5, calm: controls.calm } : null;
   });
 
   addEventListener('pointerdown', (e) => { pressed = { x: e.clientX, y: e.clientY }; }, true);
@@ -177,14 +183,28 @@ export function bindPointer(controls: Controls): void {
     }
     // Fingers have no Escape: a tap beside a panel or card puts it away and does nothing else.
     if (e.pointerType === 'touch' && controls.dismiss()) return;
-    // No click moves a part, so every one on the car may set the focus. An open card is closed first.
-    if (!controls.fact) void app.focus?.at([e.clientX / canvas.clientWidth, e.clientY / canvas.clientHeight]);
-    void clicked(e.clientX, e.clientY).then((target) => {
-      // Only its button moves a door, a lid or the wing. A click or tap on the part brings the button up.
-      // The start button, its cover, the paddles and the key R are keys: a click on them presses them.
-      if (controls.answers(target)) controls.activate(target);
-      else attention.tap(target);
-      if (!target && controls.fact) controls.openFact(null);
+    /** Whether the click moves this part. On the way somewhere, or in the entrance, it only stops the camera. */
+    const moves = (target: TargetName | null): target is TargetName => done.calm && controls.answers(target);
+    // A click that moves something sets no focus, nor does one that closes a card. A finger has not pointed at anything before.
+    const isFinger = e.pointerType === 'touch';
+    const look = () => { if (!controls.fact) void app.focus?.at([e.clientX / canvas.clientWidth, e.clientY / canvas.clientHeight]); };
+    // The part has moved away from under the cursor and is still outlined: the same place takes it back.
+    const isSamePlace = Math.hypot(e.clientX - answered.x, e.clientY - answered.y) <= MOVED_ON_PX;
+    const again = isSamePlace && !isKeyOfCar(attention.returning) ? attention.returning : null;
+    if (!isFinger && !moves(again ?? attention.over)) look();
+    void (moves(again) ? Promise.resolve(again) : clicked(e.clientX, e.clientY)).then((target) => {
+      if (moves(target)) {
+        if (isKeyOfCar(target) || target !== answered.target || e.timeStamp - answered.t > DOUBLE_MS) {
+          answered = { target, t: e.timeStamp, x: e.clientX, y: e.clientY };
+          controls.activate(target);
+        }
+        if (controls.fact) controls.openFact(null);
+      } else {
+        if (isFinger) look();
+        // It brings the part's button up.
+        attention.tap(target);
+        if (!target && controls.fact) controls.openFact(null);
+      }
       controls.changed();
       if (cursor) void refreshHover();
     });

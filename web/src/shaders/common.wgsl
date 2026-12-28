@@ -50,7 +50,9 @@ struct Frame {
   /// The lamps in the cabin, 0 off .. 1 on.
   cabin_light: f32,
   rpm: f32, gear: f32, speed: f32, exhaust_k: f32,
-  overrun: f32, drive_mode: f32, running: f32,
+  overrun: f32, drive_mode: f32,
+  /// What the dash shows: where the oil stands on its scale, 0 .. 1, and twice the lamp (`LAMP` in cooling.ts).
+  heat: f32,
   /// Bit 0: there is nothing for rays to hit. Bit 1: some parts are half there. Bit 2: the lists of
   /// surfaces have room for that.
   tlas_flags: u32,
@@ -84,7 +86,9 @@ struct Frame {
 }
 /// `over`: how far the lamp over the car is lit, 0 .. 1 as the picture is meant to be (`ViewSettings.hall`). The light of the
 /// room itself, which no lamp stands for, goes with it.
-struct Shares { flank: f32, edges: f32, panes: f32, bay: f32, wheels: f32, dash: f32, over: f32 }
+/// `discs` fills it up to 32 bytes, which browsers without `uniform_buffer_standard_layout` ask for: how hot the brake discs are,
+/// front in the lower half and rear, 15 bits each in sixteenths of a kelvin, and in the topmost bit whether somebody brakes.
+struct Shares { flank: f32, edges: f32, panes: f32, bay: f32, wheels: f32, dash: f32, over: f32, discs: u32 }
 
 struct Vertex { x: f32, y: f32, z: f32, normal: u32, tangent: u32, u: f32, v: f32, material_part: u32 }
 struct Node { min: vec3f, left_first: u32, max: vec3f, count: u32 }
@@ -142,6 +146,10 @@ const GLASS_FAR = 16.0;
 const ROLE_GLASS_SHELL = 0u;
 const ROLE_GLASS_CASING = 1u;
 
+/// Somebody brakes: the topmost bit of `Shares.discs`, beside the temperatures.
+fn is_braking() -> bool { return (frame.share.discs >> 31u) != 0u; }
+/// How much brighter than as tail lamps the light guides burn then.
+const BRAKING = 11.0;
 /// Head and tail lamps: two parts, because the tail lamps leave the car with the tail.
 fn in_lamp(part: u32) -> bool { return part == PART_LAMP_STATIC || part == PART_TAIL_LAMPS; }
 fn part_role(part: u32) -> u32 { return roles[part]; }

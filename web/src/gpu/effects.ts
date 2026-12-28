@@ -1,13 +1,15 @@
 // What hangs in the air around the car, in one half-resolution layer that the picture stage lays over the image:
 // exhaust vapour and flames, the glow of the low beams and of the lamps in the cabin, and the light in the beams' air. A frame that shows none of it runs no pass and hands on no layer.
-import type { FrameInput } from '../contracts';
+import { DARK_K, smokeOf } from '../brakes';
+import type { FrameInput, Vec3 } from '../contracts';
+import { PartId } from '../generated/abi';
 import type { FrameTimer, Gpu } from './device';
 import { outOfView, type CameraFrame } from './math';
 import type { RealtimeFrame } from './realtime';
 import type { Scene } from './scene';
 import { source } from './shaders';
 import { FLAME_FLOATS, Flames } from './flames';
-import { MAX_PUFFS, PUFF_FLOATS, Vapour } from './vapour';
+import { MAX_PUFFS, PUFF_FLOATS, Vapour, type Smoking } from './vapour';
 
 const FORMAT: GPUTextureFormat = 'rgba16float';
 const CLOUD_SIZE = 128;
@@ -56,6 +58,19 @@ const LOOK_EVERY = 4;
 const GLOWS = 4;
 const GHOSTS = 8;
 
+/** Upper end of the pads of the left wheels in the pose at rest: behind the axle in front, ahead of it at the rear. */
+const PADS: readonly Vec3[] = [[0.89, 0.41, 1.20], [0.88, 0.45, -1.21]];
+/** Where the pads of all four wheels are now, and how much they smoke. */
+function smoking({ pose, live }: Pick<FrameInput, 'pose' | 'live'>): Smoking[] {
+  return [0, 1, 2, 3].flatMap((corner) => {
+    const [amount, m] = [smokeOf(live.discsK[corner >> 1], live.brake), (PartId.Upright + corner) * 16];
+    if (amount === 0 || pose[m + 15] === 0) return [];
+    const side = corner % 2 === 0 ? 1 : -1;
+    const [x, y, z] = PADS[corner >> 1];
+    return [{ side, amount, at: [0, 1, 2].map((i) => pose[m + i] * x * side + pose[m + 4 + i] * y + pose[m + 8 + i] * z + pose[m + 12 + i]) as Vec3 }];
+  });
+}
+
 type Box = [lo: [number, number, number], hi: [number, number, number]];
 const inView = (m: Float32Array, [lo, hi]: Box) => !outOfView(m, IDENTITY, 0, lo, hi);
 
@@ -74,7 +89,7 @@ export class Effects {
   private readonly noDepth: GPUTextureView;
   private layer?: GPUTexture;
   private looks = 0;
-  /** The last frame showed vapour or fire, which move by themselves. */
+  /** The last frame showed vapour, smoke or fire, which move by themselves, or a disc that glows and cools. */
   stirring = false;
   private size = { width: 0, height: 0 };
 
@@ -151,7 +166,7 @@ export class Effects {
 
   /** Moves on to the time of the frame; returns the levels of the flames, which light the car too. */
   update(input: FrameInput): [number, number] {
-    this.vapour.update(input.timeS, input.live);
+    this.vapour.update(input.timeS, input.live, smoking(input));
     this.flames.update(input.timeS, input.live);
     return this.flames.pack(this.burning);
   }
@@ -171,7 +186,7 @@ export class Effects {
     const roof = input.live.cabinLight > 0 && camera.eye[1] < ROOF_LAMPS_Y && inView(camera.viewProjection, ROOF_LAMPS);
     const air = input.view.headlights > 0 && seen !== null && inView(camera.viewProjection, BEAMS);
     const fire = seen !== null && this.flames.flame !== null && (inView(camera.viewProjection, FIRE) || inView(camera.mirrorViewProjection, FIRE));
-    this.stirring = vapour || fire;
+    this.stirring = vapour || fire || input.live.discsK.some((k) => k > DARK_K);
     if (!vapour && !flare && !roof && !air && !fire) return null;
 
     const { gpu, scene, lamps } = this;

@@ -32,6 +32,7 @@ const F0_DIELECTRIC = vec3f(0.04);
 /// Light behind the symbols on the keys, and behind those that are switched on.
 const LEGEND = vec3f(0.205, 0.168, 0.145);
 const LIT_RED = vec3f(1.10, 0.045, 0.030);
+const TAIL_RED = vec3f(3.6, 0.10, 0.045);
 
 // Copper pigment in the finish of leather and thread: the highlight itself is coloured, unlike that of paint.
 const COPPER = vec3f(0.250, 0.118, 0.058);
@@ -190,7 +191,10 @@ fn define_material(id: u32) -> MaterialBase {
     case MAT_LAMP_LENS_RED: { return glass(vec3f(0.62, 0.018, 0.012)); }
     case MAT_LAMP_REFLECTOR_DARK: { return metal(KIND_PLAIN, vec3f(0.20, 0.207, 0.22), 0.26, 0.26); }
     case MAT_DRL_EMITTER_WHITE: { return glowing(coated(dielectric(KIND_LIGHT_GUIDE, vec3f(0.55), 0.3), 0.01), vec3f(3.3, 3.65, 3.8)); }
-    case MAT_TAIL_EMITTER_RED: { return glowing(coated(dielectric(KIND_LIGHT_GUIDE, vec3f(0.30, 0.01, 0.008), 0.3), 0.01), vec3f(3.6, 0.10, 0.045)); }
+    case MAT_TAIL_EMITTER_RED: { return glowing(coated(dielectric(KIND_LIGHT_GUIDE, vec3f(0.30, 0.01, 0.008), 0.3), 0.01), TAIL_RED * select(1.0, BRAKING, is_braking())); }
+    // Third brake light, `brake_light` in rear/badges.rs: diodes as silver as others, and the black strip that carries them.
+    case MAT_BRAKE_DIODE: { var m = scaled(metal(KIND_BRUSHED, vec3f(0.640, 0.640, 0.635), 0.07, 0.21), 0.0003, 0.03); if (is_braking()) { m.emission = vec3f(5.5, 0.10, 0.035); } return m; }
+    case MAT_BRAKE_STRIP: { var m = dielectric(KIND_PLAIN, vec3f(0.0060), 0.30); m.f0 = vec3f(0.010); if (is_braking()) { m.emission = vec3f(2.0, 0.024, 0.010); } return m; }
     case MAT_INDICATOR_AMBER: { return glowing(coated(dielectric(KIND_AMBER, vec3f(0.62, 0.11, 0.008), 0.3), 0.004), vec3f(0.16, 0.028, 0.001)); }
     // The second one: the cells of the reversing lamps, `REVERSING` in rear/lamps.rs. They shine by this table, which is filled
     // anew when reverse goes in or out, so the shader of a pixel need not know of it.
@@ -221,8 +225,8 @@ fn define_material(id: u32) -> MaterialBase {
     case MAT_TITANIUM_RAW: { return scaled(metal(KIND_BRUSHED, vec3f(0.420, 0.385, 0.345), 0.10, 0.19), 0.0004, 0.03); }
     case MAT_TITANIUM_HEAT_BLUED: { return scaled(metal(KIND_HEAT_BLUED, vec3f(0.420, 0.385, 0.345), 0.08, 0.15), 0.0004, 0.02); }
     case MAT_INCONEL_HEADER: { return scaled(metal(KIND_INCONEL, vec3f(0.340, 0.285, 0.230), 0.13, 0.16), 0.0009, 0.05); }
-    case MAT_MAGNESIUM_WRINKLE_BLACK: { return scaled(dielectric(KIND_WRINKLE, vec3f(0.0120), 0.17), 0.0014, 0.42); }
-    case MAT_MAGNESIUM_WRINKLE_BRONZE: { var m = scaled(metal(KIND_WRINKLE, vec3f(0.370, 0.262, 0.158), 0.25, 0.25), 0.0011, 0.45); m.diffuse = vec3f(0.140, 0.091, 0.047); return m; }
+    case MAT_MAGNESIUM_WRINKLE_BLACK: { return scaled(dielectric(KIND_WRINKLE, vec3f(0.0120), 0.17), 0.0007, 0.40); }
+    case MAT_MAGNESIUM_WRINKLE_BRONZE: { var m = scaled(metal(KIND_WRINKLE, vec3f(0.555, 0.393, 0.237), 0.22, 0.22), 0.00055, 0.80); m.diffuse = vec3f(0.077, 0.050, 0.026); return m; }
     // Embossed foil round the silencer: the dimples are the cloth's floats, bare metal browned by the heat.
     case MAT_GOLD_HEAT_FOIL: { return scaled(metal(KIND_TWILL, vec3f(0.560, 0.355, 0.165), 0.17, 0.26), 0.0020, 0.0); }
     case MAT_HARDWARE_ZINC: { return scaled(metal(KIND_ZINC, vec3f(0.540, 0.545, 0.550), 0.10, 0.10), 0.0014, 0.03); }
@@ -289,6 +293,20 @@ struct Material {
 fn tilt(n: vec3f, slope: vec3f) -> vec3f { return normalize(n + slope - n * dot(n, slope)); }
 /// How much of a feature of size `scale` survives a pixel of size `footprint`.
 fn detail(scale: f32, footprint: f32) -> f32 { return 1.0 - smoothstep(0.35, 1.2, footprint / max(scale, 1e-6)); }
+
+/// Dull red from about 800 K, orange past 1100 K.
+fn red_heat(kelvin: f32) -> vec3f {
+  let heat = saturate1((kelvin - 800.0) / 450.0);
+  return vec3f(1.0, 0.10, 0.012) * heat * heat * 1.6 + vec3f(0.9, 0.42, 0.10) * pow(heat, 5.0) * 2.0;
+}
+/// Of a brake disc `r` metres from its axle: the pads heat the ring they sweep, its edge and the way in to the hat are cooler.
+/// `uneven`: kelvins by which a place differs from those around it.
+fn disc_kelvin(front: bool) -> f32 { return f32(extractBits(frame.share.discs, select(16u, 0u, front), 15u)) / 16.0; }
+fn disc_glow(front: bool, r: f32, uneven: f32) -> vec3f {
+  let ring = smoothstep(0.112, 0.160, r) * (1.0 - 0.55 * smoothstep(-0.022, 0.0, r - select(0.190, 0.200, front)));
+  return 0.62 * red_heat(disc_kelvin(front) - 230.0 * (1.0 - ring) + uneven);
+}
+fn off_hub(rest: vec3f) -> f32 { return length(vec2f(rest.y - select(0.346, 0.322, rest.z > 0.0), abs(rest.z) - 1.35)); }
 
 /// How light the dull grey of the tyres' rubber is. The sheen on it stays as it is.
 const RUBBER_GREY = 0.81;
@@ -524,6 +542,9 @@ fn far_grain(s: Surface, finest: f32, pixels: f32) -> vec3f {
 const TUFT = 0.00073;
 const PORES = 0.0013;
 const PILE = 0.0009;
+const FOLDS = 0.00045;
+/// Folds of crinkle paint between the foot and the top of a hill of their noise.
+const FOLDS_PER_HILL = 3.0;
 /// Short pile and crinkle paint are a grain of single pixels in photographs, not patches. In motion they grow to two.
 const FINE_GRAIN = 1.2;
 /// Noise of this many pixels leaves neighbours nothing in common; wider crinkle paint reads as cork.
@@ -563,7 +584,7 @@ fn grain_of(s: Surface, base: MaterialBase, keep: f32) -> Grain {
   var flat_at = array<vec2f, 3>(along, along, along);
   let fine = base.kind == KIND_WRINKLE || base.kind == KIND_CARPET;
   let pixels = select(2.0, mix(select(FINE_GRAIN, CRINKLE_GRAIN, base.kind == KIND_WRINKLE), 2.0, frame.pace), fine);
-  let far = far_grain(s, select(select(PILE, PORES, base.kind == KIND_LEATHER), TUFT, base.kind == KIND_ALCANTARA), pixels);
+  let far = far_grain(s, select(select(select(PILE, PORES, base.kind == KIND_LEATHER), TUFT, base.kind == KIND_ALCANTARA), FOLDS, base.kind == KIND_WRINKLE), pixels);
   let cloth = FLAKE_TURN * s.rest / far.x;
   var flat_seed = vec3u(0u);
   switch base.kind {
@@ -574,8 +595,8 @@ fn grain_of(s: Surface, base: MaterialBase, keep: f32) -> Grain {
       amount = vec3f(detail(0.0085, s.footprint * min(s.stretch, 6.0)), detail(0.0011, s.footprint), 0.0);
     }
     case KIND_TWILL: { at[0] = s.rest * 160.0; seed.x = 3u; amount.x = select(0.0, 1.0, base.bump > 0.0); }
-    // Black: folds of a paint that shrank. Bronze: an even metallic grain, so nothing shifts it.
-    case KIND_WRINKLE: { at[0] = p * 0.6; seed = vec3u(51u, 53u, 0u); amount = vec3f(select(1.0, 0.0, metallic(base)), 1.0, 0.0); tone_at[1] = cloth; tone_at[2] = cloth * 0.5; tone_seed = vec3u(53u, 57u, 57u); }
+    // Slope and height of the same noise: its contour lines are the folds.
+    case KIND_WRINKLE: { at[0] = FLAKE_TURN * p * 0.5; tone_at[0] = at[0]; seed.x = 53u; amount.x = step(1e-4, keep); tone_at[1] = cloth; tone_at[2] = cloth * 0.5; tone_seed = vec3u(53u, 57u, 57u); }
     case KIND_CAST, KIND_PLASTIC, KIND_MESH: {
       // Moulded plastic has one fine even grain; a second, wider one would make it look hammered.
       at[1] = p * 0.31; seed = vec3u(71u, 73u, 0u); amount = vec3f(bump, select(0.5 * bump, 0.0, base.kind == KIND_PLASTIC), 0.0);
@@ -614,8 +635,6 @@ fn grain_of(s: Surface, base: MaterialBase, keep: f32) -> Grain {
   var g: Grain;
   for (var k = 0u; k < 3u; k++) {
     if (amount[k] > 0.0) { g.slope[k] = noise_vector(at[k], seed[k]) * amount[k]; }
-    // Wrinkles are noise shifted by noise.
-    if (k == 0u && base.kind == KIND_WRINKLE) { at[1] = p + g.slope[0] * 0.9; tone_at[0] = at[1]; }
   }
   for (var k = 0u; k < 3u; k++) {
     if (tone_seed[k] != 0u) { g.tone[k] = noise3(tone_at[k], tone_seed[k]); }
@@ -892,7 +911,8 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
   m.c = Lobe(vec3f(0.0), 0.0, s.n, s.t, vec2f(0.3));
   if (all(base.f0 <= vec3f(0.0))) { m.a.f90 = 0.0; }
   // Leather lies flat before the eye on dash and console: there the long side of the pixel decides, or it flickers.
-  let keep = detail(base.scale, s.footprint * select(1.0, sqrt(min(s.stretch, 6.0)), base.kind == KIND_LEATHER));
+  // At rest the shifted frames average folds of crinkle paint that are narrower than a pixel, as a lens does.
+  let keep = detail(base.scale * select(1.0, 2.0 - 0.7 * frame.pace, base.kind == KIND_WRINKLE), s.footprint * select(1.0, sqrt(min(s.stretch, 6.0)), base.kind == KIND_LEATHER));
   let g = grain_of(s, base, keep);
   // Asked for in five places below, computed in this one.
   var guide = 9.0;
@@ -905,21 +925,16 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
     case KIND_TWILL: { apply_twill(&m, s, base, g.slope[0]); }
     case KIND_FORGED_CARBON: { apply_forged(&m, s, base); }
     case KIND_WRINKLE: {
-      let grain = metallic(base);
-      let ridges = 1.0 - abs(g.tone[0]) * 2.0;
-      m.n = tilt(s.n, g.slope[1] * select(sign(g.tone[0] + 1e-4), 1.0, grain) * base.bump * keep);
+      // Paint that shrank into folds as long as worms and all equally wide: contour lines of a noise. Relief, no pattern in
+      // the pigment: crests catch the light, the furrows between them lie in their shade. All are equally high, or the hilltops of the
+      // noise stay bare.
+      let fold = g.tone[0] * PI * FOLDS_PER_HILL;
+      m.n = tilt(s.n, g.slope[0] * FLAKE_TURN * (sin(fold) * base.bump * keep / (length(g.slope[0]) + 0.15)));
       m.a.n = m.n;
-      m.diffuse *= mix(1.0, 0.7 + 0.5 * saturate1(ridges), keep);
-      // Some grains are brighter than others.
-      if (grain) {
-        m.a.f0 *= 1.0 + 0.35 * g.tone[0] * keep;
-        // From further off a faint grain is left, 3 % on lit faces as in the photographs, and the satin of the paint:
-        // light along the edges, darker faces between them. Matt, the part looked like suede or cork.
-        let clusters = exp(mix(1.0, 0.35, frame.pace) * g.cloth * (1.0 - 0.6 * keep));
-        m.a.f0 *= clusters * mix(1.5, 1.0, keep);
-        m.diffuse *= clusters * mix(0.55, 1.0, keep);
-      }
-      m.a.alpha = vec2f(mix(select(0.34, 0.22, grain), base.alpha.x, keep));
+      // From further off, where a pixel holds many folds, a faint grain is left, 3 % on lit faces as in the photographs.
+      let shade = (1.0 + 0.25 * cos(fold) * keep) * exp(mix(1.5, 0.5, frame.pace) * g.cloth * (1.0 - keep));
+      m.diffuse *= shade;
+      if (metallic(base)) { m.a.f0 *= shade; } else { m.a.alpha = vec2f(mix(0.34, base.alpha.x, keep)); }
     }
     case KIND_BRUSHED: {
       let line = g.flat_tone.x;
@@ -1052,6 +1067,7 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
       m.a.alpha = vec2f(0.12 + 0.10 * bundle);
       let groove = g.flat_tone.z * detail(0.0008, s.footprint);
       m.a.n = tilt(s.n, cross(s.n, s.t) * groove * base.bump);
+      m.emission = disc_glow(s.rest.z > 0.0, off_hub(s.rest), 90.0 * (bundle - 0.5) + 40.0 * fine);
     }
     case KIND_BRAIDED: {
       let q = vec2f(s.uv.x + s.uv.y, s.uv.x - s.uv.y) / base.scale;
@@ -1087,9 +1103,7 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
       let stain = 0.5 + 0.5 * g.tone[0];
       m.a.f0 = mix(base.f0, thin_film_tint(0.25 + 0.6 * stain) * 0.75, 0.55);
       m.a.n = tilt(s.n, g.slope[0]);
-      // Dull red from about 800 K, orange past 1100 K.
-      let heat = saturate1((frame.exhaust_k - 800.0) / 450.0);
-      m.emission = (vec3f(1.0, 0.10, 0.012) * heat * heat * 1.6 + vec3f(0.9, 0.42, 0.10) * pow(heat, 5.0) * 2.0) * (0.75 + 0.5 * stain)
+      m.emission = red_heat(frame.exhaust_k) * (0.75 + 0.5 * stain)
         + vec3f(1.6, 0.55, 0.12) * frame.overrun * 0.4;
     }
     case KIND_CARPET: {
@@ -1114,9 +1128,9 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
         let core = exp(-square(guide / 0.0021));
         let diode = exp(-square((fract(s.uv.x / 0.0150 + 0.5) - 0.5) / 0.17));
         let slope = mix(0.20, 1.0, exp(-square(guide / 0.0034)));
-        m.emission = vec3f(1.05, 0.014, 0.006) * slope * (0.75 + 0.40 * diode) + vec3f(2.2, 0.13, 0.045) * core * (0.60 + 0.60 * diode);
+        m.emission = (vec3f(1.05, 0.014, 0.006) * slope * (0.75 + 0.40 * diode) + vec3f(2.2, 0.13, 0.045) * core * (0.60 + 0.60 * diode)) * (m.emission.x / TAIL_RED.x);
       } else if (s.part == PART_DOOR_L || s.part == PART_DOOR_R) {
-        m.emission *= frame.cabin_light; // the warning lamp in the edge of the door
+        m.emission = TAIL_RED * frame.cabin_light; // the warning lamp in the edge of the door, which no pedal changes
       }
     }
     case KIND_AMBER: {
@@ -1204,7 +1218,7 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
   }
   // The same for the tail lamps: red on the walls of the mask and on the trays beside each guide.
   if (level_pick < 0.0 && in_lamp(s.part) && base.kind != KIND_LIGHT_GUIDE && base.glass <= 0.0 && s.rest.z < 0.0) {
-    m.emission += (m.diffuse + m.a.f0 * 0.35 + 0.014 * m.coat) * vec3f(1.0, 0.035, 0.012) * 0.5 * exp(-max(guide - 0.0075, 0.0) / 0.010);
+    m.emission += (m.diffuse + m.a.f0 * 0.35 + 0.014 * m.coat) * vec3f(1.0, 0.035, 0.012) * select(0.5, 2.0, is_braking()) * exp(-max(guide - 0.0075, 0.0) / 0.010);
   }
   return m;
 }
@@ -1252,6 +1266,7 @@ fn material_plain(s: Surface, base: MaterialBase) -> Material {
   m.a = Lobe(base.f0, select(1.0, 0.0, all(base.f0 <= vec3f(0.0))), s.n, s.t, base.alpha);
   m.b = Lobe(vec3f(0.0), 0.0, s.n, s.t, vec2f(0.3));
   m.c = m.b;
+  if (base.kind == KIND_ROTOR) { m.emission = disc_glow(s.rest.z > 0.0, off_hub(s.rest), 0.0); }
   if (base.kind == KIND_PAINT) { m.b = Lobe(base.flake, 1.0, s.n, s.t, vec2f(FLAKE_SPREAD + FLAKE_ALPHA * 0.5)); }
   if (base.kind == KIND_TWILL || base.kind == KIND_FORGED_CARBON) {
     m.a.f0 = base.f0 * 0.7;

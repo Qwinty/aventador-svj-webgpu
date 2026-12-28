@@ -125,6 +125,7 @@ const T_16_38 = vec4u(0x4390702u, 0x9u, 0x0u, 0x0u); // 16:38
 const T_1234567 = vec4u(0x5040302u, 0x80706u, 0x0u, 0x0u); // 1234567
 const T_001011 = vec4u(0x1020101u, 0x202u, 0x0u, 0x0u); // 001011
 const T_380 = vec4u(0x10904u, 0x0u, 0x0u, 0x0u); // 380
+const T_ENGINE_TOO_HOT = vec4u(0x26242a10u, 0x2f0b222au, 0x250b2b2bu, 0x2f2bu); // Engine too hot
 // </font>
 
 /// Distance to the strokes of a character, on the grid of the font.
@@ -160,8 +161,10 @@ const T_SPEED = vec4u(0u);
 /// 0 to 10 along the rev counter.
 const FIGURES = 11u;
 const ANY_MODE = 9u;
-const WORDS = array<Word, 49>(
-  // Cluster, main screen: 0 to 22. Before them come the figures of the rev counter. `WORDS` in gpu/screens.ts has these borders, too.
+/// Not a drive mode: only on the warning of a hot engine.
+const WARNING = 8u;
+const WORDS = array<Word, 50>(
+  // Cluster, main screen: 0 to 23. Before them come the figures of the rev counter. `WORDS` in gpu/screens.ts has these borders, too.
   Word(T_R, vec2f(-0.185, 0.043), ITALIC, SCREEN_SLATE, 0.043, ANY_MODE),
   Word(T_STRADA, vec2f(-0.520, -0.058), vec2f(0.0, 0.95), SCREEN_WHITE, 0.046, 0u),
   Word(T_SPORT, vec2f(-0.520, -0.058), vec2f(0.0, 0.95), SCREEN_ORANGE, 0.046, 1u),
@@ -179,16 +182,17 @@ const WORDS = array<Word, 49>(
   Word(T_ALA, vec2f(-0.312, -0.336), SMALL, SCREEN_WHITE, 0.022, ANY_MODE),
   Word(T_SISTEMA_ALA, vec2f(-0.072, -0.250), SMALL, SCREEN_WHITE, 0.022, ANY_MODE),
   Word(T_CX, vec2f(-0.020, -0.438), SMALL, SCREEN_WHITE, 0.022, ANY_MODE),
+  Word(T_ENGINE_TOO_HOT, vec2f(-0.176, -0.354), UPRIGHT, SCREEN_WHITE, 0.037, WARNING),
   Word(T_KM_H, vec2f(0.717, -0.437), UPRIGHT, SCREEN_WHITE, 0.034, ANY_MODE),
   Word(T_RPM, vec2f(0.850, -0.226), UPRIGHT, SCREEN_WHITE * 0.8, 0.020, ANY_MODE),
   Word(T_X1000, vec2f(0.842, -0.258), UPRIGHT, SCREEN_WHITE * 0.8, 0.020, ANY_MODE),
   Word(T_1234567, vec2f(0.220, 0.043), ITALIC, SCREEN_SLATE, 0.043, ANY_MODE),
   Word(T_001011, vec2f(0.2758, -0.056), ITALIC, SCREEN_WHITE, 0.042, ANY_MODE),
   Word(T_SPEED, vec2f(0.796, -0.353), vec2f(0.24, 1.15), SCREEN_WHITE, 0.092, ANY_MODE),
-  // Cluster, right screen: 23 and 24.
+  // Cluster, right screen: 24 and 25.
   Word(T_380, vec2f(-0.1928, 0.290), ITALIC, SCREEN_WHITE, 0.072, ANY_MODE),
   Word(T_KM, vec2f(0.020, 0.290), UPRIGHT, SCREEN_WHITE, 0.060, ANY_MODE),
-  // Cluster, left screen: 25 to 34.
+  // Cluster, left screen: 26 to 35.
   Word(T_FM, vec2f(-0.255, 0.285), UPRIGHT, SCREEN_WHITE, 0.048, ANY_MODE),
   Word(T_102_4_MHZ, vec2f(-0.275, 0.205), UPRIGHT, SCREEN_WHITE, 0.048, ANY_MODE),
   Word(T__C, vec2f(-0.395, 0.050), UPRIGHT, SCREEN_WHITE, 0.040, ANY_MODE),
@@ -199,7 +203,7 @@ const WORDS = array<Word, 49>(
   Word(T_0, vec2f(0.375, -0.430), SMALL_ITALIC, SCREEN_WHITE, 0.032, ANY_MODE),
   Word(T_170, vec2f(-0.420, -0.018), SMALL_ITALIC, SCREEN_RED, 0.036, ANY_MODE),
   Word(T_10, vec2f(0.130, -0.018), SMALL_ITALIC, SCREEN_RED, 0.036, ANY_MODE),
-  // Centre screen: 35 to 48.
+  // Centre screen: 36 to 49.
   Word(T_MEMORY, vec2f(-0.830, 0.422), UPRIGHT, SCREEN_BLUE, 0.050, ANY_MODE),
   Word(T_ROUTE, vec2f(0.585, 0.422), UPRIGHT, SCREEN_BLUE, 0.050, ANY_MODE),
   Word(T_NAVIGATION, vec2f(-0.330, 0.415), UPRIGHT, SCREEN_CYAN, 0.058, ANY_MODE),
@@ -245,10 +249,10 @@ fn word_quad(@builtin(vertex_index) i: u32, @builtin(instance_index) index: u32)
   let q = vec2f(select(-1.5 - 5.0 * w.face.x, f32(count) * 10.0 + 12.0 * w.face.x, (i & 1u) == 1u), y);
   let p = origin + q * unit;
   var at = p.x / 0.872;
-  if (k < 23u) { at = p.x / 0.95; } else if (k < 35u) { at = p.x / 0.96 + select(-0.5, 0.5, k < 25u); }
+  if (k < 24u) { at = p.x / 0.95; } else if (k < 36u) { at = p.x / 0.96 + select(-0.5, 0.5, k < 26u); }
   // One of another drive mode shrinks to nothing.
-  let shown = f32(w.mode == ANY_MODE || w.mode == clamp(u32(frame.drive_mode), 0u, 2u));
-  return Lettering(vec4f(vec2f(at, -2.0 * p.y) * shown, 0.0, 1.0), q, letters, vec3f(w.face, unit), vec4f(w.color * select(1.0, 0.8, k < 35u), f32(is_figure)));
+  let shown = f32(w.mode == ANY_MODE || w.mode == clamp(u32(frame.drive_mode), 0u, 2u) || (w.mode == WARNING && frame.heat >= 6.0));
+  return Lettering(vec4f(vec2f(at, -2.0 * p.y) * shown, 0.0, 1.0), q, letters, vec3f(w.face, unit), vec4f(w.color * select(1.0, 0.8, k < 36u), f32(is_figure)));
 }
 /// Added to what is there; the figures of the rev counter cover it.
 @fragment
@@ -414,6 +418,14 @@ fn main_content(p: vec2f, soft: f32) -> vec3f {
     c = mix(c, vec3f(0.0004), area(shape - 0.010, soft));
     c = mix(c, mode_color, stroke(abs(shape), 0.0056, soft));
   }
+  if (frame.heat >= 2.0 && p.x < -0.55 && within(p.y, -0.13, -0.03)) {
+    // Water: a thermometer in its waves, blue while it is cold, red when it is hot. Where the photographs have such lamps.
+    let g = p - vec2f(-0.605, -0.078);
+    let glass = min(segment(g, vec2f(0.0, 0.030), vec2f(0.0, -0.008)) - 0.0050, length(g - vec2f(0.0, -0.010)) - 0.0105);
+    let ticks = segment(vec2f(g.x, abs(g.y - 0.017)), vec2f(0.004, 0.007), vec2f(0.016, 0.007)) - 0.0028;
+    let waves = max(abs(g.y + 0.029 - 0.003 * sin(g.x * 200.0)) - 0.0028, abs(g.x) - 0.031);
+    c = mix(c, select(SCREEN_RED, SCREEN_BLUE, frame.heat < 4.0), area(min(glass, min(ticks, waves)), soft));
+  }
   if (p.y > -0.12) { return c; }
 
   if (p.x < -0.42) {
@@ -446,6 +458,14 @@ fn main_content(p: vec2f, soft: f32) -> vec3f {
       c = mix(c, vec3f(0.006, 0.010, 0.016), area(rim - 0.076, blur));
       c = mix(c, vec3f(0.42, 0.56, 0.70), max(stroke(abs(rim - 0.054), 0.005, blur), area(rim - 0.052, blur) * smoothstep(0.30, 0.42, spokes) * 0.8));
     }
+    if (frame.heat >= 6.0) {
+      // The car's own way to warn: a flat box over the drawing, with a red rim ("Parkbremse anziehen!" in a photograph). Higher than there: from the seat the hub of our wheel hides what lies
+      // lower, and its edge would keep a trace of the words.
+      let b = vec2f(abs(p.x), abs(p.y + 0.336));
+      let edge = max(b.y - 0.070, (b.x - 0.237 + 1.25 * b.y) * 0.62);
+      c = mix(c, vec3f(0.0015), area(edge, soft));
+      c = mix(c, SCREEN_RED, stroke(abs(edge), 0.0045, soft));
+    }
   }
   return c;
 }
@@ -477,8 +497,8 @@ fn side_content(p: vec2f, right: bool, soft: f32) -> vec3f {
     let left = mix(select(0.000, 0.215, k == 1), select(-0.264, -0.100, k == 1), t);
     let right_side = mix(select(0.130, 0.335, k == 1), select(-0.157, 0.080, k == 1), t);
     if (t < -0.02 || t > 1.02) { continue; }
-    // Warm oil keeps its temperature; its pressure follows the pump up to the relief valve.
-    let level = select(0.62, mix(0.0, 0.24, smoothstep(0.0, 700.0, frame.rpm)) + 0.38 * smoothstep(700.0, 4200.0, frame.rpm), k == 1);
+    // The pressure follows the pump up to the relief valve.
+    let level = select(frame.heat - 2.0 * floor(frame.heat * 0.5), mix(0.0, 0.24, smoothstep(0.0, 700.0, frame.rpm)) + 0.38 * smoothstep(700.0, 4200.0, frame.rpm), k == 1);
     var tone = select(vec3f(0.07, 0.10, 0.13), SCREEN_WHITE * 0.85, t < level);
     if (t > 0.80) { tone = SCREEN_RED; }
     let bar = area(max(left + 0.018 - p.x, p.x - right_side + 0.018), soft);

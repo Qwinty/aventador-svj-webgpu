@@ -58,6 +58,11 @@ export const KEYS: { title: string; keys: Key[] }[] = [
         down: (c) => c.driver.press('key'),
         up: (c) => c.driver.release('key'),
       },
+      {
+        codes: ['KeyS'], shown: 'S', does: 'brake; on the lift, in gear, hold W as well and the discs glow',
+        down: (c) => c.driver.pressBrake('key S'),
+        up: (c) => c.driver.release('key S'),
+      },
       wheel('KeyA', 1, 'A, D', 'steer left, right'),
       wheel('KeyD', -1),
       mode('Digit1', 'strada', '1, 2, 3', 'STRADA, SPORT, CORSA'),

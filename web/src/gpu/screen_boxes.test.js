@@ -5,7 +5,7 @@ import { changedBoxes } from './screen_boxes';
 const SHADER = readFileSync(new URL('../shaders/screens.wgsl', import.meta.url), 'utf8');
 const [WIDTH, HEIGHT] = [256, 128];
 const soft = 0.4 / HEIGHT;
-const shows = (rpm, gear = 0, speed = 0, mode = 0) => ({ rpm, gear, speed, mode });
+const shows = (rpm, gear = 0, speed = 0, mode = 0, heat = 0.62) => ({ rpm, gear, speed, mode, heat });
 const within = ([left, top, right, bottom], u, v) => u >= left && u <= right && v >= top && v <= bottom;
 const smooth = (from, to, x) => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
 const area = (d) => 1 - smooth(-soft, soft, d);
@@ -21,16 +21,17 @@ function counter(u, v, rpm) {
   const needle = r > 0.955 && r < 1.09;
   return (turn < rpm / 10000 ? 1 : 0) * face + (needle ? 7 * stroke(Math.abs(behind) * 2.129 * r, 0.0042) + 0.5 * smooth(0.045, 0, behind) * (behind >= 0 ? 1 : 0) * face : 0);
 }
-/** The same for the oil pressure in `side_content`. */
-function pressure(u, v, rpm) {
+/** The same for a bar in `side_content` that stands at `level`. */
+function bar(u, v, level, [left0, leans, right0, rightLeans]) {
   if (u > 0.5) return 0;
   const [x, y] = [(u * 2 - 0.5) * 0.96, v - 0.5];
   const t = (y + 0.42) / 0.42;
   if (t < -0.02 || t > 1.02) return 0;
-  const [left, right] = [0.215 - 0.315 * t, 0.335 - 0.255 * t];
-  const level = 0.24 * smooth(0, 700, rpm) + 0.38 * smooth(700, 4200, rpm);
+  const [left, right] = [left0 - leans * t, right0 - rightLeans * t];
   return (t < level ? 1 : 0) * area(Math.max(left + 0.018 - x, x - right + 0.018)) + 3 * area(Math.max(left - x, x - right - 0.02)) * stroke(Math.abs(t - level) * 0.42, 0.008);
 }
+const pressure = (u, v, rpm) => bar(u, v, 0.24 * smooth(0, 700, rpm) + 0.38 * smooth(700, 4200, rpm), [0.215, 0.315, 0.335, 0.255]);
+const temperature = (u, v, level) => bar(u, v, level, [0, 0.264, 0.13, 0.287]);
 
 test('whatever another engine speed changes lies in the boxes, and they are small', () => {
   for (const [a, b] of [[880, 905], [905, 880], [0, 850], [600, 3000], [4900, 5200], [5300, 5350], [8200, 8500], [9950, 10400], [0, 10500]]) {
@@ -65,7 +66,20 @@ test('gear, speed and drive mode have boxes of their own, and never wait for the
   expect(changedBoxes(shows(900), shows(900.1, 3, 80, 1), 512).shows).toEqual(shows(900, 3, 80, 1));
 });
 
+test('warmer oil draws its own bar anew, another lamp its place and that of the warning', () => {
+  const change = (a, b) => changedBoxes(shows(900, 0, 0, 0, a), shows(900, 0, 0, 0, b), HEIGHT);
+  for (const [a, b] of [[0.0625, 0.065], [0.3, 0.2975], [0, 0.7], [0.6, 1]]) {
+    const { main, side } = change(a, b);
+    expect([main.length, side.length]).toEqual([0, 1]);
+    for (let j = 0; j < HEIGHT; j++) for (let i = 0; i < WIDTH; i++) {
+      const [u, v] = [(i + 0.5) / WIDTH, (j + 0.5) / HEIGHT];
+      if (Math.abs(temperature(u, v, a) - temperature(u, v, b)) > 1e-6 && !within(side[0], u, v)) throw new Error(`oil ${a} to ${b}: ${u}, ${v} is left out`);
+    }
+  }
+  expect([change(0.0625, 2.0625), change(4.5, 6.5), change(6.5, 0.5), change(6.5, 6.5)].map(({ main, side }) => [main.length, side.length])).toEqual([[2, 0], [2, 0], [2, 0], [0, 0]]);
+});
+
 test('the measures are those of the shader', () => {
-  for (const line of ['array<Word, 49>(', 'if (k < 23u)', 'if (k < 35u)', 'vec2f(0.0, -0.604)', '/ 2.129 + 0.5', 'r > 0.955 && r < 1.09)', 'smoothstep(0.045, 0.0, behind)', '* 2.129 * r, 0.0042, soft)', 'within(p.x, -0.26, 0.28) && within(p.y, -0.16, 0.27)',
+  for (const line of ['array<Word, 50>(', 'if (k < 24u)', 'if (k < 36u)', 'p.x < -0.55 && within(p.y, -0.13, -0.03)', 'abs(p.y + 0.336)', 'b.y - 0.070, (b.x - 0.237', 'vec2f(0.0, -0.604)', '/ 2.129 + 0.5', 'r > 0.955 && r < 1.09)', 'smoothstep(0.045, 0.0, behind)', '* 2.129 * r, 0.0042, soft)', 'within(p.x, -0.26, 0.28) && within(p.y, -0.16, 0.27)',
     'mix(0.0, 0.24, smoothstep(0.0, 700.0, frame.rpm)) + 0.38 * smoothstep(700.0, 4200.0, frame.rpm)', 'select(0.000, 0.215, k == 1), select(-0.264, -0.100, k == 1)', 'select(0.130, 0.335, k == 1), select(-0.157, 0.080, k == 1)']) expect(SHADER).toContain(line);
 });

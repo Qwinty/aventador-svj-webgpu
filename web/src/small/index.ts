@@ -13,6 +13,7 @@ import { cameraFrame } from '../gpu/math';
 import { Screens } from '../gpu/screens';
 import { source } from '../gpu/shaders';
 import { orNone } from '../lost';
+import { isCoverOff } from '../pose';
 import { HIGH_QUALITY } from '../picture/levels';
 import { inCabin } from '../picture/place';
 import type { Way } from '../ui/way';
@@ -114,7 +115,7 @@ function turned(part: number, { rest }: Poses, pose: Float32Array): number {
 const COVER_CLEAR = 0.8;
 function lifted({ rest }: Poses, pose: Float32Array): number {
   const at = PartId.EngineDeck * 16;
-  return Math.hypot(pose[at], pose[at + 1], pose[at + 2]) < 0.5 ? 1 : Math.min(1, (pose[at + 13] - rest[at + 13]) / COVER_CLEAR);
+  return isCoverOff(pose) ? 1 : Math.min(1, (pose[at + 13] - rest[at + 13]) / COVER_CLEAR);
 }
 /** With this share of the body's way behind it doors, hood and cover are as good as open, for the light. */
 const UNCOVERED = 0.4;

@@ -165,7 +165,7 @@ fn needs(material: u32) -> Needs {
     match svj_core::MaterialId::ALL[material as usize].1 {
         "carbon_twill_gloss" | "carbon_twill_satin" | "monocoque_carbon_matte" | "hose_braided" | "carbon_ceramic_rotor" => Needs::Weave,
         "wheel_barrel_dark" | "center_lock_anodized" | "rotor_hat_anodized" | "aluminum_machined" | "titanium_raw" | "titanium_heat_blued" | "anodized_red"
-        | "anodized_blue" | "anodized_gold" | "plaque_silver" | "start_cover_red" => Needs::Direction,
+        | "anodized_blue" | "anodized_gold" | "plaque_silver" | "brake_diode" | "start_cover_red" => Needs::Direction,
         _ => Needs::Nothing,
     }
 }

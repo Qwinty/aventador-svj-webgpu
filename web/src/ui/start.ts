@@ -2,6 +2,7 @@
 // the live picture, whose light comes up as far as the page has loaded (interaction/dawn.ts). When the screen comes, what a tap does
 // and when it may go is decided in gate.ts; line, note and "Tap to enter" are progress.ts.
 import './start.css';
+import { addClaim } from './claim';
 import { createProgress, type Waiting } from './progress';
 
 /** The words are to be seen this much until the car is there. */
@@ -15,6 +16,7 @@ export function createStart(element: HTMLElement, again: boolean): Waiting {
   const progress = createProgress({ text: again ? 'Tap to continue' : 'Tap to enter', early: true, faint: again ? undefined : FAINT });
   element.classList.toggle('again', again);
   element.append(progress.node);
+  if (!again) addClaim(element);
   return {
     ...progress,
     async leave() {

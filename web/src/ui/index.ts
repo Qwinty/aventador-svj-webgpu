@@ -173,7 +173,7 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
           h('dl', { class: 'keys' }, ...keys.filter((k) => k.shown && (app.seesInside || !k.bigOnly)).flatMap((k) => [
             h('dt', {}, k.shown!), h('dd', {}, k.codes.includes(SEE_INSIDE) && !app.seesInside ? `${k.does!}: ${NOT_HERE}` : k.does!)])),
         ]),
-        h('p', { class: 'note' }, 'Point at a door, a lid, the wing or the red start cover, and its button appears.'),
+        h('p', { class: 'note' }, 'Click a door, a lid or the wing to open it, and again to close it. In the seat, point at it and its button appears.'),
         h('p', { class: 'note' }, 'Drag with the right button, or with Shift held, to move the picture. A double-click brings the car back to the middle.'),
       ],
     },

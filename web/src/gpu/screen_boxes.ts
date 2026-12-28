@@ -2,7 +2,7 @@
 /** Left, top, right, bottom as shares of a layer, as they lie in the texture. */
 export type Box = readonly [number, number, number, number];
 /** The values on the displays. */
-export interface Shown { rpm: number; gear: number; speed: number; mode: number }
+export interface Shown { rpm: number; gear: number; speed: number; mode: number; /** `Frame.heat`. */ heat: number }
 
 /** The rev counter: middle of its arc below the screen, the angle of the whole scale, the radii between which cells and needle
  *  lie, half the needle's width, and how far its glow trails behind it, as a share of the scale. */
@@ -14,6 +14,9 @@ const GEAR = [-0.26, -0.16, 0.28, 0.27] as const;
 const SPEED = [0.40, -0.40, 0.90, -0.23] as const;
 const MODE = [-0.55, -0.09, -0.24, 0.0] as const;
 const CORSA = [0.18, 0.13, 0.42, 0.23] as const;
+/** The lamp of the water, and the warning. */
+const WATER = [-0.65, -0.13, -0.55, -0.03] as const;
+const WARNING = [-0.26, -0.43, 0.26, -0.25] as const;
 
 const smooth = (from: number, to: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
@@ -37,11 +40,14 @@ function arcBetween(a: number, b: number, soft: number): Box {
   if (from < 0 && to > 0) y.push(ARC.outer);
   return onMain([Math.min(...x), Math.min(...y) - ARC.below, Math.max(...x), Math.max(...y) - ARC.below]);
 }
-/** The piece of the oil pressure between two marks. Its sides lean: `left` and `right_side` in the shader. */
-function barBetween(a: number, b: number, soft: number): Box {
+/** At the foot of a bar its left and right edge, and how far each leans to the left up to its top: `left` and `right_side` in the shader. */
+const TEMPERATURE = [0.000, 0.264, 0.130, 0.287] as const;
+const PRESSURE = [0.215, 0.315, 0.335, 0.255] as const;
+/** The piece of a bar between two marks. */
+function barBetween([left, leftLeans, right, rightLeans]: readonly number[], a: number, b: number, soft: number): Box {
   const mark = (0.008 + soft) / 0.42;
   const [low, high] = [Math.min(a, b) - mark, Math.max(a, b) + mark];
-  return onLeft([0.215 - 0.315 * high - soft, low * 0.42 - 0.42, 0.335 - 0.255 * low + 0.02 + soft, high * 0.42 - 0.42]);
+  return onLeft([left - leftLeans * high - soft, low * 0.42 - 0.42, right - rightLeans * low + 0.02 + soft, high * 0.42 - 0.42]);
 }
 
 /** What is to be drawn on the main screen and the side screens so that they show `now` instead of `before`, on a level so many
@@ -54,7 +60,13 @@ export function changedBoxes(before: Shown, now: Shown, height: number): { main:
   if (turns) {
     main.push(arcBetween(before.rpm, now.rpm, soft));
     const [a, b] = [pressure(before.rpm), pressure(now.rpm)];
-    if (a !== b) side.push(barBetween(a, b, soft));
+    if (a !== b) side.push(barBetween(PRESSURE, a, b, soft));
+  }
+  if (now.heat !== before.heat) {
+    const [a, b] = [before.heat, now.heat];
+    // Above the mark of the oil is the lamp, in twos (`heatOf` in cooling.ts).
+    if (a % 2 !== b % 2) side.push(barBetween(TEMPERATURE, a % 2, b % 2, soft));
+    if (Math.floor(a / 2) !== Math.floor(b / 2)) main.push(onMain(WATER), onMain(WARNING));
   }
   const mode = now.mode !== before.mode;
   if (now.gear !== before.gear || mode) main.push(onMain(GEAR));

@@ -13,6 +13,6 @@
     "@webgpu/types": "0.1.74",
     "typescript": "7.1.2",
     "vite": "8.4.5",
-    "webgpu": "0.6.2"
+    "webgpu": "0.3.8"
   }
 }

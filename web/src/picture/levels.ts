@@ -81,33 +81,114 @@ export const SCALES = [1.4, 1.3, 1.2, 1.1, 1, 0.92, 0.85, 0.77, 0.7, 0.65, 0.6, 
 /** GPU time of a frame on the RTX 3060 of the laptop in the view after the entrance, ms: `fixed`, then per million pixels of
  * the frame and of the screen; `dearest`: how many times as much the cabin or the engine bay takes. */
 export interface CostOf { fixed: number; inner: number; screen: number; dearest: number }
-export const COST: Readonly<Record<Level, CostOf>> = {
-  low: { fixed: 4.2, inner: 2.5, screen: 0.4, dearest: 1.04 },
-  medium: { fixed: 5.9, inner: 5.3, screen: 0.4, dearest: 1.076 },
-  high: { fixed: 7.9, inner: 4.3, screen: 0.4, dearest: 1.17 },
-  ultra: { fixed: 8.9, inner: 3.9, screen: 0.4, dearest: 1.26 },
+
+/** What a frame is made of. Cards differ in what they are slow at: an integrated one at pixels, less so at rays. */
+export const PARTS = ['base', 'floor', 'rays'] as const;
+export type Part = (typeof PARTS)[number];
+/** How slow a card is at each part against how slow it is altogether. */
+export type Shape = Readonly<Record<Part, number>>;
+export const EVEN: Shape = { base: 1, floor: 1, rays: 1 };
+
+/** What each setting adds: [fixed, per million pixels], ms on the same card. Measured 2026-12-28 in 36 mixes, their sum is right
+ * to 4 %; on a Radeon 780M and a Vega, with the shape of each, to 14 % (docs/areas/picture.md). */
+const ADDS = {
+  base: ['base', 2, 1.95], edges: ['base', 0.27, 0.55], floor: ['floor', 1.6, 0.5], rays: ['rays', 2.15, 0.78],
+  soft: ['rays', 1.45, 0.3], full: ['rays', 0.73, 0.07],
+} as const satisfies Record<string, readonly [Part, number, number]>;
+const SCREEN = 0.3;
+const DEAREST = 1.35;
+function costOf({ shadows, reflections, floor, edges }: Knobs, shape: Shape): CostOf {
+  const has = { base: true, edges: edges === 'on', floor: floor === 'on', rays: shadows === 'full', soft: reflections !== 'off', full: reflections === 'full' };
+  const cost = { fixed: 0, inner: 0, screen: SCREEN * shape.base, dearest: DEAREST };
+  for (const [name, [part, fixed, inner]] of Object.entries(ADDS)) {
+    if (!has[name as keyof typeof ADDS]) continue;
+    cost.fixed += fixed * shape[part];
+    cost.inner += inner * shape[part];
+  }
+  return cost;
+}
+
+/** The passes of the renderer by part; all others are `base`. */
+const PASSES: Readonly<Record<Exclude<Part, 'base'>, readonly string[]>> = {
+  floor: ['find floor', 'mirror visibility', 'mirror glass', 'mirror plan', 'mirror shading', 'mirror shrink'],
+  // Shadows and reflections in one: during the entrance the second are cheaper than later, the first dearer, their sum is right.
+  rays: ['shadow plan', 'shadows', 'shadow fill', 'shadow fill plan', 'thin shadows', 'mirror shadows', 'shadow blur', 'remember shadows', 'probes', 'probe hits', 'mirror rays', 'ray hits', 'soften mirror image', 'paint light', 'nearest pane', 'glass sight'],
 };
+/** What they take with the settings of Medium, the ones a card is measured with: as in `ADDS`. */
+const MEASURED: Readonly<Record<Part, readonly [number, number]>> = { base: [3.3, 1.93], floor: [1.44, 0.437], rays: [3.48, 1.77] };
+/** Until the better ray trees are there frames take so many times as long. */
+export const PLAIN_TREES = 1.18;
+/** No card is further from the others than this: beyond it something else went on. */
+const ODDEST = 2.5;
+
+/** From the milliseconds of each pass of frames with the settings of Medium, `million` pixels in each. */
+export function shapeOf(passes: Readonly<Record<string, number>>, million: number): Shape {
+  const took: Record<Part, number> = { base: 0, floor: 0, rays: 0 };
+  for (const [label, ms] of Object.entries(passes)) took[PARTS.find((part) => part !== 'base' && PASSES[part].includes(label)) ?? 'base'] += ms;
+  const slow = PARTS.map((part) => {
+    const [fixed, inner] = MEASURED[part];
+    return { part, ms: took[part], usual: fixed + inner * million };
+  });
+  const all = slow.reduce((sum, s) => sum + s.ms, 0) / slow.reduce((sum, s) => sum + s.usual, 0);
+  if (!(all > 0)) return EVEN;
+  return Object.fromEntries(slow.map(({ part, ms, usual }) => [part, Math.min(ODDEST, Math.max(1 / ODDEST, ms / usual / all))])) as unknown as Shape;
+}
+
+/** Settings that Auto may choose, at any resolution. */
+export interface Mix { knobs: Knobs; cost: CostOf; /** What is missing against High at full size: 0 nothing, see `ADDS_UP`. */ loss: number }
+/** How far the picture in motion lies from the best one without a setting: mean difference at the front and at the engine,
+ * weighed by eye. The car in the floor is what the whole look rests on: only the visitor turns it off. */
+const ADDS_UP = { softShadows: 1.15, noReflections: 0.95, softReflections: 0.12, plainEdges: 0.3 };
+/** The same for a picture with fewer pixels. On a large screen each of them is smaller. */
+export const coarseness = (scale: number, pixels: number): number => 0.9 * (1 / (scale * (pixels / (1920 * 1080)) ** 0.25) - 1);
+
+/** Every mix by name. Those that are a level go by its name. */
+function mixesFor(shape: Shape): Record<string, Mix> {
+  const mixes: Record<string, Mix> = {};
+  const add = (knobs: Knobs) => {
+    const { shadows, reflections, edges } = knobs;
+    const level = (['low', 'medium', 'high'] as const).find((l) => (['shadows', 'reflections', 'edges'] as const).every((k) => LEVELS[l].knobs[k] === knobs[k]));
+    const loss = (shadows === 'soft' ? ADDS_UP.softShadows : 0) + { off: ADDS_UP.noReflections, soft: ADDS_UP.softReflections, full: 0 }[reflections]
+      + (edges === 'off' ? ADDS_UP.plainEdges : 0);
+    mixes[level ?? `${shadows} shadows, ${reflections} reflections, edges ${edges}`] = { knobs, cost: costOf(knobs, shape), loss };
+  };
+  // Whoever has to do without shadow rays does not get a path tracer either.
+  for (const [shadows, stills] of [['soft', 'off'], ['full', 'on']] as const) {
+    for (const reflections of ['off', 'soft', 'full'] as const) for (const edges of ['off', 'on'] as const) add({ ...HIGH, shadows, reflections, edges, stills });
+  }
+  mixes.ultra = { ...mixes.high, knobs: LEVELS.ultra.knobs };
+  return mixes;
+}
+
 /** What Auto and the panel know of a renderer. The one for phones: small.ts. */
 export interface Tables {
   /** What a visitor can set by hand, in the order of the panel. */
   knobs: readonly (keyof Knobs)[];
   levels: Readonly<Record<Level, LevelOf>>;
   scales: readonly number[];
-  cost: Readonly<Record<Level, CostOf>>;
-  /** After the graphics card has failed: nothing above this. */
-  most?: { level: Level; scale: number };
+  mixes: Readonly<Record<string, Mix>>;
+  /** After the graphics card has failed: nothing dearer than this. */
+  most?: { mix: string; scale: number };
   /** For a renderer whose levels are only sizes: down to this scale it goes for the wanted frame rate, further down only for
-   * the least one. */
+   * `least`. Null: finer than High for the wanted rate, everything else for `least`. */
   enough: number | null;
+  /** The frame rate below which the picture goes instead of frames. */
+  least: number;
   leaving?: number;
   /** How many times as much as at the entrance a frame takes at places nobody has been to yet, where that is more than `dearest`. */
   dear?: Partial<Record<Place, number>>;
-  /** Before anything was measured; null: by the kind of card. */
+  /** Before anything was measured; null: from the first test of the card. */
   slowness: number | null;
   /** The card lowers its clock when it has time left, so that frames take as long as they may: see `inTime`. */
   clocked: boolean;
+  /** The light picture of a computer that is too slow for the big renderer: the levels above Low are drawn by that one. */
+  isLight?: true;
 }
-export const BIG: Tables = { knobs: Object.keys(KNOBS) as (keyof Knobs)[], levels: LEVELS, scales: SCALES, cost: COST, enough: null, slowness: null, clocked: false };
-
-/** How many times as long frames take until the better ray trees are there. */
-export const PLAIN_TREES = 1.18;
+/** On a computer the most beautiful picture that keeps some 40 frames comes first; more pixels than the screen has only where 60 hold
+ * (Maxim, 2026-12-28). */
+export const COMPUTER_FPS = 40;
+/** The big renderer on a card of this shape. */
+export const bigFor = (shape: Shape): Tables => ({
+  knobs: Object.keys(KNOBS) as (keyof Knobs)[], levels: LEVELS, scales: SCALES, mixes: mixesFor(shape), enough: null, least: COMPUTER_FPS, slowness: null, clocked: false,
+});
+export const BIG: Tables = bigFor(EVEN);

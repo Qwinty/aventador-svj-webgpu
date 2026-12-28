@@ -1,3 +1,9 @@
+/** 0 up to `a`, 1 from `b` on, as in WGSL. */
+export function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
 /** The curves of motion design: cubic-bezier(x1, y1, x2, y2). With x and y changed over it is the inverse. */
 export function bezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
   const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;

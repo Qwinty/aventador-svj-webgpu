@@ -15,7 +15,12 @@ export function choice<T extends string>(name: string, label: string, options: r
     inputs.forEach((input) => { input.checked = input.value === value; });
     put();
   });
-  return { node, set };
+  /** Another word for one of them. */
+  const say = latch((text: string) => {
+    inputs[0].nextElementSibling!.textContent = text;
+    put();
+  });
+  return { node, set, say };
 }
 
 /** The line under the chosen word. Measured again when the row appears or a font arrives. */

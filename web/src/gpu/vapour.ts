@@ -1,7 +1,8 @@
-// Exhaust vapour: puffs that leave the two tailpipes with the exhaust flow of the simulated engine. Every puff
+// Exhaust vapour, and the smoke of hot brake pads. Exhaust: puffs that leave the two tailpipes with the exhaust flow of the simulated engine. Every puff
 // moves as a slice of a turbulent jet, which hands its momentum to the air it draws in: speed times radius
 // stays constant while the radius grows with the way travelled.
 import type { FrameInput, Vec3 } from '../contracts';
+import { smoothstep } from '../curve';
 
 export type VapourDrive = Pick<FrameInput['live'], 'rpm' | 'throttle' | 'exhaustTempK' | 'engineRunning'>;
 
@@ -9,7 +10,7 @@ export type VapourDrive = Pick<FrameInput['live'], 'rpm' | 'throttle' | 'exhaust
 export const TAILPIPE: Vec3 = [0.285, 0.62, -2.271];
 /** The inner pipe ends this far inside the lip of the tip. */
 const BORE_END = 0.066;
-export const MAX_PUFFS = 128;
+export const MAX_PUFFS = 208;
 /** Position and radius; half length along the flow and optical mass; seed, age 0..1, how far it has rolled, rad. The last one is spare. */
 export const PUFF_FLOATS = 12;
 
@@ -60,10 +61,11 @@ const OPACITY = 1.5;
 /** Puffs with less than this at birth are never seen. */
 const LEAST_MASS = 4e-5;
 
-const smoothstep = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
+/** Smoke of a pad: thin, and carried up by the heat, out through the spokes. Seconds between two puffs, their life, radius at birth, m,
+ *  optical mass at the most, m2, and speed outwards and upwards, m/s. */
+const SMOKE = { interval: 0.07, life: 1.9, radius: 0.03, mass: 0.0022, out: 0.45, up: 0.55 };
+/** Where a pad smokes now, which side of the car that is (1 left, -1 right), and how much, 0..1. */
+export interface Smoking { at: Vec3; side: number; amount: number }
 
 /** Exhaust of one pipe: kilograms a second and speed at the tip. */
 export function exhaustFlow({ rpm, throttle, exhaustTempK }: VapourDrive): { mass: number; speed: number } {
@@ -84,6 +86,7 @@ interface Puff { p: Vec3; v: Vec3; radius: number; age: number; life: number; ma
 export class Vapour {
   readonly puffs: Puff[] = [];
   private since = 0;
+  private smoked = 0;
   private count = 0;
   private time = NaN;
 
@@ -95,21 +98,22 @@ export class Vapour {
     return x - Math.floor(x);
   }
 
-  clear(): void { this.puffs.length = 0; this.since = this.count = 0; }
+  clear(): void { this.puffs.length = 0; this.since = this.smoked = this.count = 0; }
 
   /** Advance to `timeS`. A clock that jumped starts over. */
-  update(timeS: number, drive: VapourDrive): void {
+  update(timeS: number, drive: VapourDrive, pads: readonly Smoking[] = []): void {
     const dt = timeS - this.time;
     this.time = timeS;
     if (!(dt >= 0 && dt < 0.5)) { this.clear(); return; }
     if (dt === 0) return;
     const steps = Math.ceil(dt / 0.02);
-    for (let i = 0; i < steps; i++) this.step(dt / steps, timeS - dt + ((i + 1) * dt) / steps, drive);
+    for (let i = 0; i < steps; i++) this.step(dt / steps, timeS - dt + ((i + 1) * dt) / steps, drive, pads);
   }
 
-  private step(dt: number, time: number, drive: VapourDrive): void {
+  private step(dt: number, time: number, drive: VapourDrive, pads: readonly Smoking[]): void {
     for (const q of this.puffs) this.move(q, dt, time);
     for (let i = this.puffs.length - 1; i >= 0; i--) if (this.puffs[i].age >= this.puffs[i].life || this.left(this.puffs[i]) <= 0) this.puffs.splice(i, 1);
+    for (this.smoked += dt; this.smoked >= SMOKE.interval; this.smoked -= SMOKE.interval) for (const pad of pads) this.smoke(pad);
     if (!drive.engineRunning || drive.rpm < 150) { this.since = 0; return; }
     const hot = hotShare(drive);
     const interval = hot > 0.5 ? this.look.interval : INTERVAL;
@@ -142,6 +146,24 @@ export class Vapour {
     q.age += dt;
   }
 
+  private add(puff: Puff): void {
+    if (this.puffs.length >= MAX_PUFFS) this.puffs.shift();
+    this.puffs.push(puff);
+  }
+
+  private smoke({ at, side, amount }: Smoking): void {
+    const mass = SMOKE.mass * amount;
+    if (mass < LEAST_MASS) return;
+    this.count++;
+    const r = (salt: number) => this.random(salt) - 0.5;
+    this.add({
+      p: [at[0] + 0.03 * r(1), at[1] + 0.05 * r(2), at[2] + 0.08 * r(3)],
+      v: [side * SMOKE.out * (0.7 + 0.6 * this.random(4)), SMOKE.up * (0.7 + 0.6 * this.random(5)), 0.3 * r(6)],
+      radius: SMOKE.radius, age: 0, life: SMOKE.life * (0.7 + 0.6 * this.random(7)),
+      mass: mass * (0.6 + 0.8 * this.random(8)), seed: this.random(9), hot: 0, interval: SMOKE.interval, roll: 0,
+    });
+  }
+
   /** One puff per pipe, already `late` seconds on its way. */
   private emit(drive: VapourDrive, late: number, hot: number, interval: number): void {
     const { mass, speed } = exhaustFlow(drive);
@@ -150,10 +172,9 @@ export class Vapour {
     if (optical < (LEAST_MASS * interval) / INTERVAL) return;
     for (const side of [1, -1]) {
       this.count++;
-      if (this.puffs.length >= MAX_PUFFS) this.puffs.shift();
       const r = (salt: number) => this.random(salt) - 0.5;
       const v0 = Math.min(speed, mix(MAX_SPEED, this.look.speed, hot)) * (0.85 + 0.3 * this.random(1));
-      this.puffs.push({
+      this.add({
         p: [side * TAILPIPE[0], TAILPIPE[1], TAILPIPE[2] + BORE_END - v0 * late],
         v: [v0 * 0.10 * r(2), v0 * 0.10 * r(3), -v0],
         radius: PIPE_RADIUS, age: late, life: mix(LIFE_S, this.look.life, hot) * (0.7 + 0.45 * this.random(4)),

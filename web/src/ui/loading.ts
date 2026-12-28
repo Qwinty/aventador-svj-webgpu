@@ -4,6 +4,7 @@ import './ui.css';
 import './loading.css';
 import type { GroupUpload } from '../contracts';
 import type { BuildGroupName } from '../generated/abi';
+import { addClaim } from './claim';
 import { h } from './dom';
 import { startCamera, type Framing } from '../interaction/arrival';
 import { sheetFor } from './drawing';
@@ -57,6 +58,7 @@ export function showLoading(root: HTMLElement, { progress, returning, framing, l
   const picture = lines ? createDrawing(box, returning ?? 0, framing, small ? 'small' : 'big') : null;
   // The shapes of the controls, unseen (loading.css).
   box.append(h('i', { class: 'loading-shapes', 'aria-hidden': 'true' }, 'SVJ'), h('p', { class: 'loading-name' }, 'Aventador SVJ'), ...(progress ? [progress.node] : []));
+  addClaim(box);
   root.append(box);
   document.getElementById('first')?.remove();
 

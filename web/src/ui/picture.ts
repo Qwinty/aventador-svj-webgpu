@@ -76,8 +76,8 @@ export function createPicturePanel(app: App, picture: Picture): { body: Node[]; 
     present(lens.node, picture.stills);
     limit.set(String(picture.settings.limit ?? 'none'));
     back.disabled = mode === 'auto';
-    const { level } = picture;
-    reword(chosen, mode === 'custom' ? 'Custom' : mode !== 'auto' || level === 'custom' ? '' : picture.measuring ? 'Measuring your graphics card' : `Auto chose ${picture.tables.levels[level].label}`);
+    levels.say(picture.measuring ? 'Auto' : `Auto (${picture.tables.levels[picture.near].label})`);
+    reword(chosen, mode === 'custom' ? 'Custom' : mode === 'auto' && picture.measuring ? 'Measuring your graphics card' : '');
     readOut();
   };
   picture.onChange(sync);
@@ -89,5 +89,6 @@ export function createPicturePanel(app: App, picture: Picture): { body: Node[]; 
     readOut();
   });
 
-  return { body: [levels.node, h('p', { class: 'note state' }, chosen, rate), showFps.node, more, advanced], sync };
+  const light = picture.tables.isLight ? [h('p', { class: 'note' }, 'This is the light version for your graphics card. Medium and higher add ray tracing, airflow and See inside, but run slowly here.')] : [];
+  return { body: [levels.node, h('p', { class: 'note state' }, chosen, rate), ...light, showFps.node, more, advanced], sync };
 }

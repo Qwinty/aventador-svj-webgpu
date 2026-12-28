@@ -350,9 +350,6 @@ fn response_of(material: u32, v: vec3f) -> Response {
     // The pigment alone. Its flakes ask the mirror image what stands in their way (`shade_surface`).
     return Response(v, matte, luminance(base.f0), square(base.alpha.x));
   }
-  // The intake covers as they look from a few steps away (`material_body`, KIND_WRINKLE). Weighed as from close up, too many rays went
-  // to the lamps their matt colour sees: their shaded folds came out up to 1.8 times too bright, and the satin lost its shape.
-  if (material == MAT_MAGNESIUM_WRINKLE_BRONZE) { return Response(v, matte * 0.55, luminance(base.f0) * 1.5, 0.0526); }
   let alpha = max(base.alpha.x, base.alpha.y);
   return Response(v, matte, luminance(base.f0), alpha * alpha + 0.0042);
 }

@@ -142,7 +142,8 @@ export function createButtons(app: App, controls: Controls, panel: () => Box | n
       const at = inside && spot.inside ? project(spot.part, spot.inside) : project(spot.part, spot.at, spot.facing);
       // Inside, a raised door is out of sight and has its button at the side of the page.
       const allowed = !controls.bodyMissing && ((inOrbit && at.inFront && !covers(panel(), at.x, at.y)) || (inside && onPage(at)));
-      const shown = allowed && attention.target === target;
+      // Where a click on the part itself does it, only the keyboard needs the button.
+      const shown = allowed && attention.target === target && (attention.focused === target || !controls.answers(target));
       // An open lid shows its back.
       const seen = at.facing > FACING || spot.sign(controls) === 'close';
       const reachable = allowed && onPage(at) && seen && at.distance < (spot.within ?? Infinity);

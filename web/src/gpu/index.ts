@@ -371,7 +371,7 @@ export const createRenderer = async (...[canvas, geometry, card]: Parameters<Cre
       return { aheads: await bokeh.sound(now.depth, camera, points), camera };
     },
     get lensReady() { return pathTracer.pipelines.value !== null && bokeh.ready && pathTracer.lensReady; },
-    stats: () => ({ gpuMs: timer.gpuMs, allocatedBytes: gpu.allocatedBytes, spp: pathTracer.spp }),
+    stats: () => ({ gpuMs: timer.gpuMs, passes: timer.passes, allocatedBytes: gpu.allocatedBytes, spp: pathTracer.spp }),
   };
   return renderer;
 };

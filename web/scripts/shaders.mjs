@@ -1,4 +1,5 @@
-// Compiles every shader as the page joins it, with the compiler of Chrome (Dawn) and without a graphics card. Part of
+// Compiles every shader as the page joins it, with the compiler of Chrome (Dawn) and without a graphics card. On purpose with
+// the Dawn of September 2025 (webgpu 0.3.8): a newer one takes what Safari, Firefox and Chrome before 144 refuse. Part of
 // `bun run typecheck`. In Node, because Dawn's module crashes Bun 1.3; through Vite, so that the page's own code does the joining.
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

@@ -34,7 +34,7 @@ The engine is computed too. The panel at the top left shows what the sound comes
 5. `web/src/gpu` and `web/src/shaders` draw the car with WebGPU. In real time, triangles are rasterised, and compute shaders trace rays for shadows and reflections.
 6. When the camera rests and the engine is off, a path tracer takes over and refines the picture.
 7. The rays run through trees built in workers. Better trees are built in the background and kept for the next visit.
-8. Phones and graphics cards that cannot hold the ray trees get a smaller renderer (`web/src/small`).
+8. Phones and graphics cards that cannot hold the ray trees, or are too slow for them, get a smaller renderer (`web/src/small`). Auto measures the card, never asks for its name, and sets every picture setting by itself for about 40 frames a second (`web/src/picture`).
 9. Paint, carbon weave, leather and screens are formulas in the shaders. There are no image files behind them.
 
 ## Run it

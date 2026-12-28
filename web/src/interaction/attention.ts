@@ -22,6 +22,9 @@ export class Attention<T extends string> {
   /** Pointed at right now, not just remembered. */
   get direct(): T | null { return this.held ?? (this.pressed && this.over !== this.target ? null : this.over) ?? this.focused; }
 
+  /** The part pressed last, for as long as it waits to be taken back. */
+  get returning(): T | null { return this.pressed ? this.target : null; }
+
   tap(target: T | null): void {
     this.pressed = false;
     this.target = target;

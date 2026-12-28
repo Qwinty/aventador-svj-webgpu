@@ -1,5 +1,5 @@
 // Main-thread wasm instance that turns the shared state into part transforms.
-import { PART_COUNT } from './generated/abi';
+import { PART_COUNT, PartId } from './generated/abi';
 import type { ShownShift } from './slow';
 
 interface Exports {
@@ -8,6 +8,9 @@ interface Exports {
   svj_show_shift(from: number, to: number, progress: number): void;
   svj_pose(): number;
 }
+
+/** Off the car the engine cover has shrunk to a point (`cover_pose` in svj-core); it is no longer up in the air. */
+export const isCoverOff = (pose: Float32Array, at = PartId.EngineDeck * 16): boolean => Math.hypot(pose[at], pose[at + 1], pose[at + 2]) < 0.5;
 
 export async function createPoseSolver(module: WebAssembly.Module) {
   const instance = await WebAssembly.instantiate(module);

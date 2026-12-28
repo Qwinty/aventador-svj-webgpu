@@ -1,4 +1,5 @@
 // Sizes that the shaders and whoever fills their buffers agree on, for the big and the small renderer.
+import { glowOf, lightsUp } from '../brakes';
 import { PAINT_FRONTS, type FloorPreset, type FrameInput, type PaintPreset, type ViewSettings } from '../contracts';
 import { bareness } from '../departure';
 import { EXPOSURE, LIGHT_COUNT, LIGHT_FLOATS, packLights, setupOf, sharesOf, WHEEL_LAMPS, wheelsOf } from './lights';
@@ -20,6 +21,8 @@ export const QUALITY_AT = JITTER_AT + 8;
 export const SHARES_AT = QUALITY_AT + 4;
 /** `panes` and `over` of `Shares`. */
 const [PANES_AT, OVER_AT] = [SHARES_AT + 2, SHARES_AT + 6];
+/** `Shares.discs`. */
+const DISCS_AT = SHARES_AT + 7;
 export const PACE_AT = SHARES_AT + 8;
 /** `Frame.walls`. */
 const WALLS_AT = PACE_AT + 2;
@@ -44,6 +47,9 @@ function paintWord({ paint, repaint }: ViewSettings): number {
   return repaint.fronts.reduce((word, { to }, i) => word | ((PAINTS.indexOf(to) + 1) << (6 * (i + 1))), PAINTS.indexOf(repaint.from) | (repaint.plain ? 1 << 24 : 0));
 }
 
+/** Which lamps of the car are on besides those that always are. */
+const switched = (gear: number, brake: number): string => (gear < 0 ? ' reversing' : '') + (lightsUp(brake) ? ' braking' : '');
+
 /** The lamps of a picture at full strength, worked out anew only when another setup of them is asked for. */
 export class Lamps {
   private readonly packed = new Float32Array((LIGHT_COUNT + WHEEL_LAMPS) * LIGHT_FLOATS);
@@ -52,17 +58,18 @@ export class Lamps {
   /** How much stronger the tubes above the flanks burn for the bare mechanics. */
   private tubes = 1;
   private made = '';
-  private reverse = false;
-  /** Pictures since the reversing lamps went on or out. */
+  private lit = '';
+  /** Pictures since the reversing lamps or the brake lights went on or out. */
   private since = SWITCHES;
 
   /** `car`: as for `packLights`. */
   constructor(private readonly car: boolean) {}
 
-  /** `Frame.gear` of the big renderer (the small one begins its picture anew by itself): a quarter beside the gear while the reversing lamps have just gone on or out, so that the picture forgets how they
+  /** `Frame.gear` of the big renderer (the small one begins its picture anew by itself): a quarter beside the gear while the reversing lamps or the brake lights have just gone on or out, so that the picture forgets how they
    *  looked before (temporal.wgsl). At rest it remembers so long that they would take seconds. */
-  gear(gear: number): number {
-    if (gear < 0 !== this.reverse) [this.reverse, this.since] = [gear < 0, 0];
+  gear(gear: number, brake: number): number {
+    const lit = switched(gear, brake);
+    if (lit !== this.lit) [this.lit, this.since] = [lit, 0];
     return this.since++ < SWITCHES ? gear + (gear < 0 ? -0.25 : 0.25) : gear;
   }
 
@@ -101,15 +108,16 @@ export function writeFrame(w: Float32Array<ArrayBuffer>, { view, live, timeS }: 
   w.set([width, height], 48);
   u.set([0, AOVS.indexOf(view.aov), floor, paint, 0], 50);
   w[55] = live.cabinLight;
-  w.set([live.rpm, live.gear, live.speedKmh, live.exhaustTempK, live.overrunFlash, live.driveMode, live.engineRunning ? 1 : 0], 56);
-  // The reversing lamps shine by the table of materials.
-  const light = lamps.write(w, view) + (live.gear < 0 ? ' reversing' : '');
+  w.set([live.rpm, live.gear, live.speedKmh, live.exhaustTempK, live.overrunFlash, live.driveMode, live.heat], 56);
+  // The lamps that somebody switches shine by the table of materials.
+  const light = lamps.write(w, view) + switched(live.gear, live.brake);
   // Panes, floor and the strips at nose and tail go with these lamps. Without the body its gains are for the mechanics alone (`hallFor`).
   const [over, , , left, right] = (view.body?.gone ? undefined : view.hall) ?? ALL_LIT;
   w[PANES_AT] *= over;
   w[OVER_AT] = over;
   w[WALLS_AT] = left;
   w[WALLS_AT + 1] = right;
+  u[DISCS_AT] = live.discsK.reduce((word, k, axle) => word | (Math.min(0x7fff, glowOf(k) * 16) << (16 * axle)), lightsUp(live.brake) ? 1 << 31 : 0);
   w[JITTER_AT + 2] = beauty ? view.headlights : 0;
   w[JITTER_AT + 4] = beauty ? view.dust : 0;
   for (let i = 0; i < PAINT_FRONTS; i++) w[JITTER_AT + 5 + i] = view.repaint?.fronts[i]?.at ?? 0;

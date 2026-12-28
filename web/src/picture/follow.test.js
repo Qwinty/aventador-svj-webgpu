@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { AIM_FPS, choose, expected, inTime, stepBelow } from './auto';
+import { AIM_FPS, budget, choose, expected, inTime, lossOf, stepBelow } from './auto';
 import { Follow, knownFrom } from './follow';
-import { BIG } from './levels';
+import { BIG, COMPUTER_FPS } from './levels';
 import { ENTRANCE, placeOf } from './place';
 import { MACHINES } from './recorded';
 import { replay, SCENES } from './replay';
@@ -61,8 +61,8 @@ test('one long frame, a tab that wakes, a way of the page and frames that do not
 test('no load makes it swing', () => {
   for (let load = 1; load < 3; load += 0.05) {
     const follow = laptop();
-    const sizes = [follow.choice, ...drive(follow, load, 300)].map((c) => c.scale);
-    expect(sizes).toEqual(sizes.toSorted((a, b) => b - a));
+    const losses = [follow.choice, ...drive(follow, load, 300)].map((c) => lossOf(c, FULL_HD));
+    expect(losses).toEqual(losses.toSorted((a, b) => a - b));
   }
 }, 60_000);
 
@@ -83,7 +83,7 @@ test('each view gets its level back at once, and whoever comes again tomorrow fi
   const follow = laptop();
   const steps = drive(follow, 1, 200, dear, (t) => ({ place: visits(t) }));
   const [seat, front] = [follow.known.seat, follow.known[ENTRANCE]];
-  expect(seat.scale).toBeLessThan(front.scale);
+  expect(lossOf(seat, FULL_HD)).toBeGreaterThan(lossOf(front, FULL_HD));
   // The first time the seat is found out; from then on there are only the changes that come with the view.
   for (const { t } of steps.filter((s) => s.t > 40)) expect(t % 20).toBeLessThan(0.5);
   const tomorrow = laptop(knownFrom(JSON.parse(JSON.stringify(follow.known))));
@@ -96,30 +96,29 @@ test('a hot machine starts coarser everywhere, and that is forgotten by tomorrow
   drive(follow, 1, 40, undefined, place);
   const cool = structuredClone(follow.known);
   drive(follow, 1.5, 15, undefined, () => ({}));
-  const hot = follow.choice.scale;
-  expect(hot).toBeLessThan(cool[ENTRANCE].scale);
+  expect(lossOf(follow.choice, FULL_HD)).toBeGreaterThan(lossOf(cool[ENTRANCE], FULL_HD));
   drive(follow, 1.5, 1, undefined, () => ({ place: 'seat' }));
-  expect(follow.choice.scale).toBeLessThan(cool.seat.scale);
+  expect(lossOf(follow.choice, FULL_HD)).toBeGreaterThan(lossOf(cool.seat, FULL_HD));
   expect(follow.known).toEqual(cool);
 });
 
 test('what the store holds is checked', () => {
-  const good = { level: 'medium', scale: 0.7, slowness: 1.1 };
-  expect(knownFrom({ seat: good, roof: good, 'bare, far': { ...good, level: 'best' }, 'shut, near': { ...good, slowness: 'x' }, 'shut, far': null })).toEqual({ seat: good });
+  const good = { mix: 'medium', scale: 0.7, slowness: 1.1 };
+  expect(knownFrom({ seat: good, roof: good, 'bare, far': { ...good, mix: 'best' }, 'shut, near': { ...good, slowness: 'x' }, 'shut, far': null })).toEqual({ seat: good });
   for (const raw of [null, 7, 'x', []]) expect(knownFrom(raw)).toEqual({});
 });
 
 test('another window needs no new search', () => {
-  const known = { seat: { level: 'medium', scale: 0.735, slowness: 1 } };
+  const known = { seat: { mix: 'medium', scale: 0.735, slowness: 1 } };
   const follow = new Follow(1, false, 2560 * 1440, AIM_FPS, BIG, known, false, 'seat');
-  expect(expected(1, follow.choice, 2560 * 1440)).toBeLessThan(14.4);
+  expect(expected(1, follow.choice, 2560 * 1440)).toBeLessThan(budget(COMPUTER_FPS));
   expect(follow.choice.scale).toBeGreaterThan(0.5);
 });
 
 test('a phone whose card slows down because it has time left keeps its size, one that comes too late does not', () => {
   const start = 0.7;
   const run = (ms, between) => {
-    const follow = new Follow(0.8, false, PHONE, AIM_FPS, SMALL, { [ENTRANCE]: { level: 'medium', scale: start, slowness: 0.8 } });
+    const follow = new Follow(0.8, false, PHONE, AIM_FPS, SMALL, { [ENTRANCE]: { mix: 'medium', scale: start, slowness: 0.8 } });
     for (let i = 0; i < 600; i++) follow.frame({ ...REST, ms: inTime(ms, between, AIM_FPS), dt: between / 1000 });
     return follow.choice.scale;
   };
@@ -132,11 +131,12 @@ test('a phone whose card slows down because it has time left keeps its size, one
 });
 
 test('after the graphics card has failed Auto stays one step below what was drawn, whatever was found before', () => {
-  const cap = { ...BIG, most: stepBelow({ level: 'high', scale: 0.7 }) };
-  expect(choose(0.3, FULL_HD, AIM_FPS, cap)).toEqual({ level: 'medium', scale: 0.7 });
-  const follow = new Follow(0.3, false, FULL_HD, AIM_FPS, cap, { [ENTRANCE]: { level: 'high', scale: 1, slowness: 0.3 } });
+  const most = stepBelow({ mix: 'high', scale: 0.7 }, FULL_HD);
+  const cap = { ...BIG, most };
+  expect(choose(0.3, FULL_HD, AIM_FPS, cap)).toEqual(most);
+  const follow = new Follow(0.3, BIG.mixes[most.mix].knobs.shadows === 'soft', FULL_HD, AIM_FPS, cap, { [ENTRANCE]: { mix: 'high', scale: 1, slowness: 0.3 } });
   for (let i = 0; i < 60 * 120; i++) follow.frame({ ...REST, ms: 2, dt: 1 / 60 });
-  expect(follow.choice).toEqual({ level: 'medium', scale: 0.7 });
+  expect(expected(1, follow.choice, FULL_HD)).toBeLessThanOrEqual(1.002 * expected(1, most, FULL_HD));
 });
 
 test('places: closer and farther have a gap between them, and a body on its way is nowhere', () => {
@@ -153,23 +153,26 @@ test('places: closer and farther have a gap between them, and a body on its way 
   expect(placeOf(ENTRANCE, { ...from(1), eye: [0.35, 0.8, -0.1] }, undefined, true)).toBe('seat');
 });
 
-/** With the Auto before this one on the same frames (web/scripts/auto_replay.mjs, 2026-12-27): per cent of the time under 30 pictures
- * a second, without the body on its way, and the mean size it kept. */
+/** With the Auto before this one on the same frames (web/scripts/auto_replay.mjs, 2026-12-28): per cent of the time under 30 pictures
+ * a second, without the body on its way, and what its picture lacked on the average (`lossOf`). */
 const BEFORE = {
-  'laptop, 60 Hz': { 'views in turns': [0, 0.648], 'single long frames': [0, 0.641], 'a tab that wakes': [0.8, 0.659], 'getting hot in 5 minutes': [0, 0.529], 'another program, on and off': [0, 0.521] },
-  'phone, 60 Hz': { 'views in turns': [0.8, 0.443], 'single long frames': [1.3, 0.454], 'a tab that wakes': [6.1, 0.511], 'getting hot in 5 minutes': [10.5, 0.368], 'another program, on and off': [9.5, 0.43] },
-  'slower, 3': { 'views in turns': [0, 0.5], 'getting hot in 5 minutes': [16, 0.5], 'another program, on and off': [4.7, 0.5] },
+  'laptop, 60 Hz': { 'views in turns': [0, 0.557], 'single long frames': [0, 0.56], 'a tab that wakes': [0.8, 0.569], 'getting hot in 5 minutes': [0, 0.905], 'another program, on and off': [0, 0.803] },
+  'faster, 0.75': { 'views in turns': [0, 0.285], 'getting hot in 5 minutes': [0, 0.6], 'another program, on and off': [0, 0.538] },
+  'slower, 1.5': { 'views in turns': [0, 2.7], 'getting hot in 5 minutes': [0, 2.975], 'another program, on and off': [0, 2.997] },
+  'phone, 60 Hz': { 'views in turns': [0.2, 0.726], 'single long frames': [0.3, 0.726], 'a tab that wakes': [1.6, 0.72], 'getting hot in 5 minutes': [7.7, 1.12], 'another program, on and off': [3.5, 1.154] },
+  'slower, 3': { 'views in turns': [0, 3.3], 'getting hot in 5 minutes': [0, 3.3], 'another program, on and off': [0, 3.3] },
 };
 for (const [name, scenes] of Object.entries(BEFORE)) {
-  test(`recorded frames, ${name}: no more often under 30 than before, no coarser, and calm while the camera stands`, () => {
+  test(`recorded frames, ${name}: no more often under 30 than before, no poorer, and calm while the camera stands`, () => {
     const { slowness, pixels, tables = BIG, world, ...machine } = MACHINES[name];
-    for (const [scene, [under, size]] of Object.entries(scenes)) {
+    const isSoft = tables.mixes[choose(slowness, pixels, AIM_FPS, tables).mix].knobs.shadows === 'soft';
+    for (const [scene, [under, loss]] of Object.entries(scenes)) {
       const { steps, ...how } = SCENES[scene];
-      const follow = new Follow(slowness, tables.enough === null && choose(slowness, pixels, AIM_FPS, tables).level === 'low', pixels, AIM_FPS, tables);
+      const follow = new Follow(slowness, isSoft, pixels, AIM_FPS, tables);
       const auto = { get choice() { return follow.choice; }, frame: (f) => follow.frame({ ...f, ms: tables.clocked ? inTime(f.ms, f.between, AIM_FPS) : f.ms }) };
-      const now = replay(auto, world, steps, { ...machine, ...how });
+      const now = replay(auto, world, steps, { ...machine, ...how, tables });
       expect([scene, 100 * (now.slow - now.flight) < under + 0.3]).toEqual([scene, true]);
-      expect([scene, now.size > size - 0.005]).toEqual([scene, true]);
+      expect([scene, now.loss < loss + 0.005]).toEqual([scene, true]);
       expect([scene, now.closest >= 10]).toEqual([scene, true]);
     }
   });

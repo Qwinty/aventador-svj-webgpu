@@ -25,7 +25,8 @@ export class Lift {
   /** 0 the rams are in the floor .. 1 held up. */
   way = 0;
   private asked = 0;
-  private braked = false;
+  /** It holds the brake. */
+  braked = false;
 
   constructor(private readonly shared: SharedState) {}
 

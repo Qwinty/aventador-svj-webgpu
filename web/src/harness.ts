@@ -1,6 +1,7 @@
 // window.__svj, driven by tools/capture.py. Every frame is explicit and deterministic.
 import { presetCamera } from './camera';
 import type { App, CameraState, FrameInput, RenderMode, ViewSettings } from './contracts';
+import { IN_STILLS } from './cooling';
 import { CAMERAS } from './generated/abi';
 import { Pace } from './geometry/improve';
 import { geometryFinished, type BuiltScene } from './geometry/store';
@@ -27,6 +28,10 @@ export interface CaptureRequest {
   view?: Partial<ViewSettings>;
   /** Raw ControlState fields, e.g. { door: [1, 1], engine_deck: 1 }. */
   control?: Record<string, number | number[]>;
+  /** How hot the brake discs are, front and rear; cold unless said. */
+  discsK?: [number, number];
+  /** How warm water and oil are, C; `IN_STILLS` unless said. */
+  warmC?: [number, number];
   /** What differs from `HIGH_QUALITY`. */
   quality?: Partial<Quality>;
 }
@@ -44,15 +49,19 @@ export interface RecordedFrame {
 
 export function installHarness({ app, renderer, geometry, improve, buildInput, fit }: Context) {
   type ControlName = Parameters<App['shared']['setControl']>[0];
+  // For recorded frames, which do not say it.
+  app.cooling.show(IN_STILLS);
 
   const apply = (r: CaptureRequest) => {
     renderer.setQuality({ ...HIGH_QUALITY, ...r.quality });
     const preset = typeof r.camera === 'string' ? CAMERAS.find((c) => c.name === r.camera) : null;
     if (preset === undefined) throw new Error(`unknown camera ${String(r.camera)}`);
     const openings = { door: [preset?.doors ?? 0, preset?.doors ?? 0], engine_deck: preset?.deck ?? 0 };
-    for (const [name, value] of Object.entries({ ...openings, ...r.control })) {
+    for (const [name, value] of Object.entries({ ...openings, brake: 0, ...r.control })) {
       [value].flat().forEach((v, i) => app.shared.setControl(name as ControlName, v, i));
     }
+    app.brakes.kelvin = r.discsK ?? [293, 293];
+    app.cooling.show(r.warmC ?? IN_STILLS);
     // As on the page, where the interaction layer fades it.
     if (r.control?.cabin_light === undefined) app.shared.setControl('cabin_light', Math.max(...[0, 1].map((i) => app.shared.getControl('door', i))) > 0 ? 1 : 0);
     app.setView({ headlights: 0, aov: 'beauty', body: preset?.xray ? { way: 'apart', gone: 1, tub: true, inside: 1 } : undefined, lens: undefined, winter: undefined, ...r.view });

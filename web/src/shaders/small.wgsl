@@ -202,10 +202,13 @@ fn lamp_level(id: u32, p: vec3f, n: vec3f, v: vec3f, away: f32) -> f32 {
 fn lamp_light(id: u32, level: f32, front: bool) -> vec3f {
   if (id == MAT_DRL_EMITTER_WHITE) { return materials[id].emission * LAMP_MOST * level; }
   if (id == MAT_INDICATOR_AMBER) { return select(vec3f(0.10, 0.008, 0.001), vec3f(0.060, 0.0115, 0.0004), front) * level; }
+  // Brighter while the car brakes, see `define_material`; less so than there, where thin bright lines lose more on their way to the screen.
+  // The warning lamps in the doors are of the same red and stay at level 0.
+  let burns = mix(1.0, materials[MAT_TAIL_EMITTER_RED].emission.x / TAIL_RED.x, select(0.0, 0.28, level > 0.0));
   // Clear red plastic around the guides.
-  if (id == MAT_ANODIZED_RED) { return vec3f(0.70, 0.012, 0.005) * level + vec3f(0.10, 0.0015, 0.0009); }
+  if (id == MAT_ANODIZED_RED) { return vec3f(0.70, 0.012, 0.005) * (level * burns) + vec3f(0.10, 0.0015, 0.0009); }
   // As KIND_LIGHT_GUIDE: a deep red roof, darker towards its feet, with a line of light along its ridge.
-  return vec3f(1.05, 0.014, 0.006) * (0.90 * mix(0.20, 1.0, pow(level, 0.38))) + vec3f(2.2, 0.13, 0.045) * (0.78 * level);
+  return (vec3f(1.05, 0.014, 0.006) * (0.90 * mix(0.20, 1.0, pow(level, 0.38))) + vec3f(2.2, 0.13, 0.045) * (0.78 * level)) * burns;
 }
 
 struct LampSurfaced {
@@ -316,6 +319,8 @@ struct Mix {
   if (part == PART_DOOR_R) { share = opened.y; }
   share = mix(share, opened.z, smoothstep(0.95, 1.10, p.z));
   share = mix(share, opened.w, smoothstep(0.572, 0.582, -p.z));
+  // Wide open the cover is gone, so no light was baked for it there.
+  if (part == PART_ENGINE_DECK) { share = 0.0; }
   let at = i * 3u;
   let bare = select(0.0, mixing.bare, at + 2u < arrayLength(&light_bare));
   for (var w = 0u; w < 2u; w++) {
@@ -631,6 +636,8 @@ fn shade_car(p: vec3f, n_in: vec3f, id_in: u32, lit: vec3f, uv: vec2f, interior:
   if (lamp) { return c + lamp_light(id, lit.x * lit.x, p.z > 0.0); }
   if (id == MAT_MIRROR_GLASS && interior && abs(p.x) < 0.2) { c += inside_mirror(p, r); }
   if (interior) { c += burning_inside(p, n, id_in, cv, diffuse + base.f0 * 0.35 + 0.012 * base.coat); }
+  // Of the whole disc alike: on the lift `p` is no longer where the car stands at rest.
+  if (special && id == MAT_CARBON_CERAMIC_ROTOR) { c += disc_glow(p.z > 0.0, 0.165, 0.0); }
   return c + base.emission;
 }
 

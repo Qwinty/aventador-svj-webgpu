@@ -1,4 +1,5 @@
 // Spreads the samples of the real-time picture over several frames. See shaders/temporal.wgsl.
+import { glowOf, GLOWS_FROM_K } from '../brakes';
 import type { FrameInput, Vec3 } from '../contracts';
 import { COMES, halfThere, LEAVES } from '../departure';
 import { PART_COUNT, PartId } from '../generated/abi';
@@ -59,10 +60,8 @@ const BLURS = 10;
 /** Points of the car that tell how fast it moves over the picture: at the wheels, near the nose and the tail. */
 const WATCHED: Vec3[] = [[0.9, 0.4, 1.35], [-0.9, 0.4, 1.35], [0.9, 0.4, -1.35], [-0.9, 0.4, -1.35], [0, 0.6, 2.3], [0, 0.8, -2.2]];
 
-/** Below this the exhaust does not glow (`define_material`), so its slow cooling changes nothing in the picture. */
-const GLOWS_FROM_K = 800;
-/** Everything the picture takes from the running engine. */
-export const liveKey = (live: FrameInput['live']): string => JSON.stringify({ ...live, exhaustTempK: Math.max(GLOWS_FROM_K, live.exhaustTempK) });
+/** Everything the picture takes from the running engine. What does not glow yet changes nothing by cooling slowly. */
+export const liveKey = (live: FrameInput['live']): string => JSON.stringify({ ...live, exhaustTempK: Math.max(GLOWS_FROM_K, live.exhaustTempK), discsK: live.discsK.map(glowOf) });
 
 interface Seen {
   camera: CameraFrame;

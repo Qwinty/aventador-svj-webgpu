@@ -107,8 +107,11 @@ materials! {
     // ABI 13
     80 GlassEdge "glass_edge",                // ground edge of the door glass, where the green gathers
     81 GlassPrint "glass_print",              // black ceramic border, fused to the pane
+    // ABI 18
+    82 BrakeDiode "brake_diode",              // third brake light: dark until the car brakes
+    83 BrakeStrip "brake_strip",              // what carries its diodes, red from their light
 }
-pub const MATERIAL_COUNT: usize = 82;
+pub const MATERIAL_COUNT: usize = 84;
 
 #[cfg(test)]
 #[test]

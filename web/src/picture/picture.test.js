@@ -1,12 +1,11 @@
 import { expect, test } from 'bun:test';
-import { AIM_FPS, budget, choose, expected, finest, guess, LEAST_FPS, Measure, settled, slownessOf, stepBelow } from './auto';
-import { BIG, HIGH, HIGH_QUALITY, KNOBS, LEVELS, qualityOf, SCALES } from './levels';
+import { AIM_FPS, budget, choose, expected, finest, guess, isTooSlow, lossOf, Measure, nearest, rungs, settled, slownessOf, stepBelow } from './auto';
+import { BIG, bigFor, COMPUTER_FPS, EVEN, HIGH, HIGH_QUALITY, KNOBS, LEVELS, qualityOf, shapeOf } from './levels';
 import { Pacer, refreshesPerFrame } from './pacing';
-import { SMALL } from './small';
+import { SMALL, SMALL_COMPUTER } from './small';
 import { DEFAULTS, settingsFrom, withAddress } from './settings';
 
 const FULL_HD = 1920 * 1080;
-const ORDER = Object.keys(LEVELS);
 /** The same every time, evenly spread over 0 .. 1. */
 const noise = (i) => (i * 0.61803399) % 1;
 
@@ -23,41 +22,8 @@ test('every level uses values that are on offer', () => {
   }
 });
 
-test('the laptop the costs were measured on gets Medium, a faster card High, a slower one less, never the reverse', () => {
-  // High takes 17.3 ms there in the cabin and at the engine: 60 frames leave 16.7.
-  expect(choose(1, FULL_HD).level).toBe('medium');
-  expect(choose(0.7, FULL_HD).level).toBe('high');
-  let last = ORDER.length;
-  for (let slowness = 0.2; slowness < 12; slowness *= 1.1) {
-    const at = ORDER.indexOf(choose(slowness, FULL_HD).level);
-    expect(at).toBeLessThanOrEqual(last);
-    last = at;
-  }
-  expect(last).toBe(0);
-});
-
-test('a little load during the entrance costs resolution, not a level', () => {
-  const calm = choose(1, FULL_HD);
-  const busy = choose(1.15, FULL_HD);
-  expect(busy.level).toBe(calm.level);
-  expect(busy.scale).toBeLessThan(calm.scale);
-});
-
-test('what was chosen holds 60 frames, or at Low as fine as 30 allow', () => {
-  for (let slowness = 0.2; slowness < 12; slowness *= 1.1) {
-    const choice = choose(slowness, FULL_HD);
-    const ms = expected(slowness, choice, FULL_HD);
-    if (choice.level !== 'low') expect(ms).toBeLessThanOrEqual(budget(AIM_FPS));
-    else if (choice.scale > SCALES.at(-1)) expect(ms).toBeLessThanOrEqual(budget(LEAST_FPS));
-  }
-});
-
 test('a limit of 24 frames leaves room for more', () => {
-  expect(ORDER.indexOf(choose(1.6, FULL_HD, 24).level)).toBeGreaterThan(ORDER.indexOf(choose(1.6, FULL_HD).level));
-});
-
-test('a card four and a half times slower than the laptop still gets 30 frames', () => {
-  expect(expected(4.5, choose(4.5, FULL_HD), FULL_HD)).toBeLessThanOrEqual(budget(LEAST_FPS));
+  expect(lossOf(choose(1.6, FULL_HD, 24), FULL_HD)).toBeLessThan(lossOf(choose(1.6, FULL_HD), FULL_HD));
 });
 
 test('a large screen is drawn coarser below Ultra', () => {
@@ -70,7 +36,7 @@ test('a large screen is drawn coarser below Ultra', () => {
 
 test('measuring gives back how slow a machine is, whatever spoils single frames', () => {
   const measure = new Measure();
-  const choice = { level: 'medium', scale: finest('medium', FULL_HD) };
+  const choice = { mix: 'medium', scale: finest('medium', FULL_HD) };
   const ms = expected(2, choice, FULL_HD);
   for (let i = 0; !measure.ready; i++) {
     measure.add(300, false);
@@ -86,15 +52,12 @@ test('a measurement is kept, unless the machine was clearly busy during it', () 
   expect(settled(1.6, 1.0)).toBe(1.0);
 });
 
-test('cards are told apart, and an unknown one is taken for a slow one', () => {
-  expect(guess('nvidia ampere NVIDIA GeForce RTX 3060 Laptop GPU')).toBe(1);
-  expect(guess('nvidia lovelace')).toBeLessThan(1);
-  expect(guess('Intel gen-12lp')).toBeGreaterThan(guess('amd rdna-2'));
-  expect(guess('')).toBeGreaterThan(1);
-});
-
-test('the laptop gets the same level whatever the entrance measured (0.95 to 1.16 in five visits)', () => {
-  for (let slowness = 0.95; slowness <= 1.16; slowness += 0.01) expect(choose(slowness, 1920 * 1080).level).toBe('medium');
+test('the first test tells cards apart by what they do: only the integrated ones are too slow', () => {
+  // RTX 3060 Laptop, Radeon 780M, Vega, 2026-12-28.
+  expect([0.68, 6.1, 9.02].map(isTooSlow)).toEqual([false, true, true]);
+  expect(guess(0.68)).toBeCloseTo(1);
+  expect(guess(6.1)).toBeCloseTo(3.1, 0);
+  expect(guess(null)).toBeGreaterThan(2);
 });
 
 test('a frame limit gives even steps of the screen and is never exceeded by more than a hair', () => {
@@ -144,28 +107,95 @@ test('nonsense from the store or the address becomes the usual settings', () => 
   expect(withAddress(kept, new URLSearchParams('picture=best&fps=1'))).toEqual(kept);
 });
 
+/** From a very fast card to a very slow one. */
+const CARDS = Array.from({ length: 45 }, (_, i) => 0.2 * 1.1 ** i);
+
+test('the faster the card, the more beautiful the picture; the laptop gets all settings of High, a faster card all of its pixels, too', () => {
+  for (const soft of [null, true, false]) {
+    const losses = rungs(soft, FULL_HD).map((c) => lossOf(c, FULL_HD));
+    expect(losses).toEqual(losses.toSorted((a, b) => a - b));
+  }
+  let last = -Infinity;
+  for (const slowness of CARDS) {
+    const loss = lossOf(choose(slowness, FULL_HD), FULL_HD);
+    expect(loss).toBeGreaterThanOrEqual(last);
+    last = loss;
+  }
+  expect(choose(1, FULL_HD).mix).toBe('high');
+  expect(choose(0.75, FULL_HD)).toEqual({ mix: 'high', scale: 1 });
+  expect(choose(0.4, FULL_HD).mix).toBe('ultra');
+});
+
+test('what was chosen holds 40 frames in the dearest view, and 60 if it is finer than High', () => {
+  for (const pixels of [FULL_HD, 2560 * 1440, 3840 * 2160]) {
+    for (const slowness of CARDS) {
+      const choice = choose(slowness, pixels);
+      const ms = expected(slowness, choice, pixels) * BIG.mixes[choice.mix].cost.dearest;
+      if (ms > budget(COMPUTER_FPS)) expect(choice).toEqual(rungs(null, pixels).at(-1));
+      if (choice.mix === 'ultra') expect(ms).toBeLessThanOrEqual(budget(AIM_FPS));
+    }
+  }
+});
+
+test('every setting is chosen by itself: in between lie pictures that are no level', () => {
+  const mixes = new Set(CARDS.map((slowness) => choose(slowness, FULL_HD).mix));
+  for (const level of Object.keys(LEVELS)) mixes.delete(level);
+  expect(mixes.size).toBeGreaterThanOrEqual(3);
+});
+
+test('a card that is slow at rays alone gives up rays, one that is slow at pixels gives up pixels', () => {
+  const rays = choose(1.3, FULL_HD, AIM_FPS, bigFor({ ...EVEN, rays: 2.4 }));
+  const pixels = choose(1.3, FULL_HD, AIM_FPS, bigFor({ ...EVEN, rays: 0.4 }));
+  const [ofRays, ofPixels] = [rays, pixels].map(({ mix }) => BIG.mixes[mix].knobs);
+  expect(ofRays.shadows).toBe('soft');
+  expect(ofPixels.shadows).toBe('full');
+  expect(ofPixels.reflections).toBe('full');
+});
+
+test('the passes of a frame show what a card is slow at', () => {
+  // The laptop at half size, by part: 2026-12-28.
+  const passes = { visibility: 4.26, 'find floor': 1.67, shadows: 1.82, 'mirror rays': 2.6 };
+  for (const part of Object.values(shapeOf(passes, FULL_HD / 4e6))) expect(part).toBeCloseTo(1, 1);
+  const slow = shapeOf({ ...passes, shadows: 2 * 1.82, 'mirror rays': 2 * 2.6 }, FULL_HD / 4e6);
+  expect(slow.rays / slow.base).toBeCloseTo(2, 1);
+  expect(shapeOf({}, 1)).toEqual(EVEN);
+});
+
+test('Auto says which level it comes closest to', () => {
+  for (const level of Object.keys(LEVELS)) expect(nearest({ mix: level, scale: finest(level, FULL_HD) }, FULL_HD)).toBe(level);
+  const near = CARDS.map((slowness) => nearest(choose(slowness, FULL_HD), FULL_HD));
+  expect([...new Set(near)]).toEqual(['ultra', 'high', 'medium', 'low']);
+});
+
 /** The canvas of a OnePlus in landscape. */
 const PHONE = 2632 * 907;
 test('a phone gives up size for 60 frames, but not below what still looks good unless 30 are at stake', () => {
   let last = 1;
   for (let slowness = 0.2; slowness < 8; slowness *= 1.1) {
-    const { scale, level } = choose(slowness, PHONE, AIM_FPS, SMALL);
-    const ms = expected(slowness, { level, scale }, PHONE, SMALL);
+    const { scale, mix } = choose(slowness, PHONE, AIM_FPS, SMALL);
+    const ms = expected(slowness, { mix, scale }, PHONE, SMALL);
     expect(scale).toBeLessThanOrEqual(last);
     last = scale;
     if (scale > SMALL.enough) expect(ms).toBeLessThanOrEqual(budget(AIM_FPS));
-    else if (scale > SMALL.scales.at(-1)) expect(ms).toBeLessThanOrEqual(budget(LEAST_FPS));
+    else if (scale > SMALL.scales.at(-1)) expect(ms).toBeLessThanOrEqual(budget(SMALL.least));
   }
   expect(last).toBeLessThan(SMALL.enough);
 });
 
+test('on a computer the light picture keeps all pixels while 40 frames hold', () => {
+  // A Vega takes 17.6 ms at the front and 26.8 over the engine, 2026-12-28.
+  const slowness = slownessOf(17.6, { mix: 'ultra', scale: 1 }, FULL_HD, SMALL_COMPUTER);
+  expect(choose(slowness, FULL_HD, AIM_FPS, SMALL_COMPUTER).scale).toBe(1);
+  expect(choose(slowness * 1.5, FULL_HD, AIM_FPS, SMALL_COMPUTER).scale).toBeGreaterThan(0.6);
+});
+
 test('after the graphics card has failed Auto stays one step below what was drawn, however fast the card is', () => {
-  const next = (tables, choice, slowness = 0.3) => choose(slowness, FULL_HD, AIM_FPS, { ...tables, most: stepBelow(choice, tables) });
-  expect(next(BIG, { level: 'ultra', scale: 1.4 }).level).toBe('high');
-  expect(next(BIG, { level: 'high', scale: 1 }).level).toBe('medium');
-  const least = next(BIG, { level: 'low', scale: 0.7 });
-  expect(least.level).toBe('low');
-  expect(least.scale).toBeCloseTo(0.525);
+  const next = (tables, choice, slowness = 0.3) => choose(slowness, FULL_HD, AIM_FPS, { ...tables, most: stepBelow(choice, FULL_HD, tables) });
+  for (const choice of [{ mix: 'ultra', scale: 1.4 }, { mix: 'high', scale: 1 }, { mix: 'low', scale: 0.7 }]) {
+    const lower = next(BIG, choice);
+    expect(lower.mix).not.toBe('ultra');
+    expect(expected(1, lower, FULL_HD)).toBeLessThan(0.93 * expected(1, choice, FULL_HD));
+  }
   // Where levels are only sizes the size goes down.
-  expect(next(SMALL, { level: 'ultra', scale: 1 }, 0.2).scale).toBeCloseTo(0.75);
+  expect(next(SMALL, { mix: 'ultra', scale: 1 }, 0.2).scale).toBeCloseTo(0.75);
 });

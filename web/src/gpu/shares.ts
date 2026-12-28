@@ -9,6 +9,7 @@ import bakeCode from '../shaders/baked_shares.wgsl?raw';
 import fadeCode from '../shaders/fade_shares.wgsl?raw';
 import skyCode from '../shaders/sky_bits.wgsl?raw';
 import type { LightName, ViewSettings } from '../contracts';
+import { isCoverOff } from '../pose';
 import type { Baker } from './baked';
 import type { Gpu } from './device';
 import { XRAY_ONLY } from './join';
@@ -42,6 +43,17 @@ function apart(a: Float32Array, b: Float32Array, by: number): boolean {
 function throwing(pose: Float32Array, inside: number): Float32Array<ArrayBuffer> {
   const out = pose.slice() as Float32Array<ArrayBuffer>;
   XRAY_ROLE.forEach((role, part) => { if (role === (inside > 0 ? CASING : XRAY_ONLY)) out.fill(0, part * 16, part * 16 + 16); });
+  return out;
+}
+/** For the baker: an engine cover that is off has shrunk to a point under the car, where no light comes. Its corners look around from
+ *  its place on the car instead, throwing no shade, or it would come back black and stay so until the next shares are done:
+ *  some 20 s on a slow card. */
+export function returning(pose: Float32Array<ArrayBuffer>): Float32Array<ArrayBuffer> {
+  if (!isCoverOff(pose)) return pose;
+  const out = pose.slice();
+  const [cover, body] = [PartId.EngineDeck * 16, PartId.ShellStatic * 16];
+  out.copyWithin(cover, body, body + 15);
+  out[cover + 15] = 0;
   return out;
 }
 /** Which parts there are at all. */
@@ -168,7 +180,7 @@ export class Shares {
     this.bakedLamps = lamps;
     const goal = gpu.buffer('shares', count * BYTES, STORAGE);
     await baker.bake({
-      buffers: [vertices], corners: count, indices, indexCount, pose, out: goal, sidesAtOnce: 1,
+      buffers: [vertices], corners: count, indices, indexCount, pose: returning(pose), out: goal, sidesAtOnce: 1,
       pause: () => (performance.now() - this.frameAt < BUDGET_MS ? Promise.resolve() : new Promise<void>((resolve) => { this.next = resolve; })),
     });
     this.endWork();

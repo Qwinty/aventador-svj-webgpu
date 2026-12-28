@@ -1082,6 +1082,21 @@ fn shows_shares(s: Surface) -> bool {
 /// The share of the glow that reaches the inside of an exhaust tip, matched to the path traced picture (`cam_rear`).
 const TUBE_BOUNCE = vec3f(0.056, 0.053, 0.050);
 
+/// What a glowing brake disc throws on its wheel, caliper and upright, over pi; the path tracer finds it by itself. The nearest
+/// piece of the ring stands for all of it.
+fn disc_light(s: Surface) -> vec3f {
+  let wheel = select(s.part - PART_UPRIGHT, s.part - PART_WHEEL_SPIN, s.part - PART_WHEEL_SPIN < 4u);
+  if (wheel > 3u || s.material == MAT_CARBON_CERAMIC_ROTOR) { return vec3f(0.0); }
+  let front = wheel < 2u;
+  if (disc_kelvin(front) <= 800.0) { return vec3f(0.0); }
+  let side = select(1.0, -1.0, (wheel & 1u) == 1u);
+  let at = pose[PART_UPRIGHT + wheel];
+  let from_hub = s.p - (at * vec4f(select(0.848, 0.855, front) * side, select(0.346, 0.322, front), select(-1.35, 1.35, front), 1.0)).xyz;
+  let flat = from_hub - at[0].xyz * dot(from_hub, at[0].xyz);
+  let to = flat * (0.165 / max(length(flat), 0.02)) - from_hub;
+  let d2 = dot(to, to);
+  return disc_glow(front, 0.165, 0.0) * (saturate1(dot(s.n, to) * inverseSqrt(d2) * 0.8 + 0.2) * 0.012 / (d2 + 0.025));
+}
 /// One surface under one pixel. What it mirrors of the car is left to the ray stage when the
 /// half-resolution image cannot tell; satin metal hides its own edges.
 /// `half`: it stands for a texel of the broad light of paint, and only that is wanted.
@@ -1138,6 +1153,7 @@ fn shade_surface(item: u32, share: f32, surface: Surface, d: vec3f, t: f32, pixe
     }
   }
   var c = m.emission + direct * visible;
+  if (!ONLY_PAINT) { c += disc_light(s) * (m.diffuse + m.a.f0); }
   let narrow_a = m.a.f90 > 0.0 && min(m.a.alpha.x, m.a.alpha.y) < NARROW && !threads;
   let narrow = m.a.f90 > 0.0 && m.a.alpha.x < NARROW && !threads;
   let bare = major && max(m.a.alpha.x, m.a.alpha.y) < 0.06;

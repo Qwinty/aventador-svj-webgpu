@@ -1,6 +1,6 @@
 # Area: moving mechanics (chassis links, front drive, flaps, clutch)
 
-State 2026-12-28 (parts 223 to 283, ABI 17; lift and gears: `lift.md`). Everything here follows the simulation: no canned animation.
+State 2026-12-28 (parts 223 to 283, ABI 18; lift and gears: `lift.md`). Everything here follows the simulation: no canned animation.
 
 ## Files
 - `crates/svj-sim/src/`: `linkage.rs` (corner: rocker, drop link, half of the anti-roll bar), `steering.rs` (column, two universal joints, pinion), `drives.rs` (front drive, rear final drive, belt, chains), `powertrain.rs` (crank to gearbox), `flaps.rs` (throttle plates, exhaust flaps, their rods).

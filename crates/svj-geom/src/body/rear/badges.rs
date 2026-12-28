@@ -71,11 +71,11 @@ fn brake_light(m: &mut MeshBuffer, body: &Trace) {
     for row in [-0.5, 0.5] {
         let line = row * DIODE_ROWS;
         // Strip that carries the diodes of the row.
-        block(M::PlaqueInk, long, tall(line, 0.0038), (-0.0120, -0.0100));
+        block(M::BrakeStrip, long, tall(line, 0.0038), (-0.0120, -0.0100));
         for i in 0..=n {
             for side in [-1.0, 1.0] {
                 let x = side * (0.0100 + i as f32 * DIODE_PITCH);
-                block(M::PlaqueSilver, (x - 0.0017, x + 0.0017), tall(line, 0.0017), (-0.0104, -0.0090));
+                block(M::BrakeDiode, (x - 0.0017, x + 0.0017), tall(line, 0.0017), (-0.0104, -0.0090));
             }
         }
     }

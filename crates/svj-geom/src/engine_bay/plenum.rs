@@ -277,8 +277,10 @@ fn plaque(m: &mut MeshBuffer) {
     let s = Surf::new(M::PlaqueSilver, PART);
     let at = at * Mat4::from_scale(Vec3::new(1.12, 1.12, 1.0));
     let hexagon = rounded(&[v2(-0.030, -0.020), v2(0.0, -0.0275), v2(0.030, -0.020), v2(0.0385, 0.0060), v2(0.0290, 0.0230), v2(-0.0290, 0.0230), v2(-0.0385, 0.0060)], 0.0020, 3);
-    extrude(m, s.with(M::SatinBlackPlastic), at, &hexagon, &[], 0.0022, 0.0006);
-    extrude(m, s, shift(at, 0.0, 0.0, 0.0010), &offset(&hexagon, -0.0012), &[offset(&hexagon, -0.0021)], 0.0016, 0.0003);
+    // Not `PlaqueInk`: the phone's renderer draws ink in front of silver, and the letters were gone.
+    extrude(m, s.with(M::InteriorPlastic), at, &hexagon, &[], 0.0022, 0.0006);
+    // Its raised edge is as black as the plate, on all cars photographed.
+    extrude(m, s.with(M::SatinBlackPlastic), shift(at, 0.0, 0.0, 0.0010), &offset(&hexagon, -0.0012), &[offset(&hexagon, -0.0021)], 0.0016, 0.0003);
     let ink = s;
     let face = shift(at, 0.0, 0.0, 0.0021);
     text(m, ink, shift(face, 0.0, 0.0110, 0.0), "V12", &TextStyle { weight: 0.24, width: 1.55, slant: 0.18, tracking: 0.10, ..TextStyle::block(0.0125, 0.0005) });

@@ -128,7 +128,8 @@ export function createTelemetry(app: App, controls: Controls, root: HTMLElement)
     const dt = Math.min(0.1, (at - last) / 1000);
     last = at;
     const { folded } = painter.layout;
-    now.pedal = shared.getControl('throttle');
+    // The foot, not what a hot engine is allowed of it.
+    now.pedal = controls.driver.throttle;
     now.pop *= Math.exp(-dt / 0.1);
     if (!folded) painter.fade(dt);
     let states = 0;

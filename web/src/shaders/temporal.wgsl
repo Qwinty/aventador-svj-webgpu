@@ -271,8 +271,8 @@ fn came_from(p: vec2i) -> Origin {
     // Their picture changes by itself.
     if (material == MAT_TFT_SCREEN || material == MAT_CENTER_SCREEN) { calm = 0.0; }
     if (material == MAT_INCONEL_HEADER && frame.overrun > 0.0) { calm = 0.0; }
-    // The reversing lamps have just gone on or out (`Lamps.gear`).
-    if (material == MAT_TEST_CHROME && fract(frame.gear) != 0.0) { calm = 0.0; }
+    // The reversing lamps or the brake lights have just gone on or out (`Lamps.gear`), with what they shine on around them.
+    if (part == PART_TAIL_LAMPS && fract(frame.gear) != 0.0) { calm = 0.0; }
     let rest = vertex_position(indices[tri * 3u]) * (1.0 - hit.u - hit.v) + vertex_position(indices[tri * 3u + 1u]) * hit.u + vertex_position(indices[tri * 3u + 2u]) * hit.v;
     let coming = painting(rest);
     passing = coming && material == MAT_BODY_PAINT;

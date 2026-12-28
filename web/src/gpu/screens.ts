@@ -11,7 +11,7 @@ const SIZE = [2048, 1024] as const;
 const LEVELS = 6;
 /** Main screen, side screens, centre screen: the first of the words on each in `screens.wgsl`, the figures of the rev counter
  *  before all others, and how many. */
-const WORDS = [[0, 34], [34, 12], [46, 14]] as const;
+const WORDS = [[0, 35], [35, 12], [47, 14]] as const;
 /** It never changes. */
 const CENTRE = 2;
 const WHOLE: Box = [0, 0, 1, 1];
@@ -76,8 +76,8 @@ export class Screens {
   get isAhead(): boolean { return !this.shown.includes(null); }
 
   /** Levels `from` to `end` show the values of now, the centre screen is there from level `centre` on. */
-  private bring(timer: FrameTimer, { rpm, gear, speedKmh, driveMode }: FrameInput['live'], from: number, end: number, centre: number): void {
-    const now: Shown = { rpm, gear, speed: Math.trunc(speedKmh), mode: driveMode };
+  private bring(timer: FrameTimer, { rpm, gear, speedKmh, driveMode, heat }: FrameInput['live'], from: number, end: number, centre: number): void {
+    const now: Shown = { rpm, gear, speed: Math.trunc(speedKmh), mode: driveMode, heat };
     let encoder: GPUCommandEncoder | undefined;
     const draw = (layer: number, level: number, boxes: readonly Box[]) => {
       if (boxes.length > 0) this.panel(encoder ??= this.gpu.device.createCommandEncoder(), timer, layer, level, boxes);

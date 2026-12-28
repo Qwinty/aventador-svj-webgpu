@@ -5,12 +5,14 @@
 // with &plain not its better ray trees; ?renderer=small or big instead of the one the device would get;
 // ?prepare=1 only computes and stores the geometry and never touches the GPU.
 import { createAudio } from './audio';
+import { Brakes } from './brakes';
+import { Cooling } from './cooling';
 import { OrbitCamera } from './camera';
 import type { App, FrameInput, RenderMode, ViewSettings } from './contracts';
 import { depart, hallFor } from './departure';
 import { setupOf } from './gpu/lights';
 import { SlowMotion } from './slow';
-import { BuildGroup, PartId, SnapshotField, type BuildGroupName } from './generated/abi';
+import { ControlField, BuildGroup, PartId, SnapshotField, type BuildGroupName } from './generated/abi';
 import { Pace } from './geometry/improve';
 import { buildGeometry, geometryFinished, INSIDE, type BuiltScene } from './geometry/store';
 import { createRenderer, type PageRenderer } from './gpu';
@@ -24,11 +26,11 @@ import { askedBy, goTo } from './interaction/link';
 import { Dawn } from './interaction/dawn';
 import { CLOSE, fromLines, fromTheDark, playArrival, ROOMY, seenBefore, type Arriving } from './interaction/arrival';
 import { rememberedLight } from './interaction/relight';
-import { Picture, type Finished } from './picture';
+import { modeFor, Picture, type Finished } from './picture';
 import { Rest, STIRRERS } from './picture/rest';
-import { BIG, PLAIN_TREES } from './picture/levels';
+import { BIG } from './picture/levels';
 import { ENTRANCE, placeOf, type Place } from './picture/place';
-import { SMALL } from './picture/small';
+import { LIGHT, SMALL, SMALL_COMPUTER } from './picture/small';
 import { createPoseSolver } from './pose';
 import { ABSENT, looked, Losses, orNone, unlessLost } from './lost';
 import { chooseRenderer, metBefore, SMALL_GROUPS } from './small/choose';
@@ -86,8 +88,13 @@ async function main() {
   const dawn = isDark ? new Dawn() : null;
   const bytes = response.then((r) => r.clone().arrayBuffer());
   const module = WebAssembly.compileStreaming(response);
+  /** With a card of its own: one gives only one device. */
+  const test = async () => {
+    const [{ probe }, card] = await Promise.all([import('./small/probe'), askForCard()]);
+    return probe(card!);
+  };
   const chosen = prepare ? null : await chooseRenderer(query, {
-    ask: met ? () => Promise.resolve(met) : askForCard, store: kept, touched, restart: () => location.reload(),
+    ask: met ? () => Promise.resolve(met) : askForCard, test: harness ? null : test, store: kept, touched, mode: modeFor(query), build: import.meta.url, restart: () => location.reload(),
   });
   const isSmall = chosen !== null && chosen.small;
   const allGroups = isSmall ? SMALL_GROUPS : Object.keys(BuildGroup) as BuildGroupName[];
@@ -205,8 +212,20 @@ async function main() {
     requestAnimationFrame(loop);
   });
   // Captures, benches and critics see one quality whatever this browser or machine is set to: the harness hands it over.
-  const picture = harness ? undefined
-    : new Picture({ card: renderer.adapterDescription, pixels: 1920 * 1080, build: import.meta.url }, improvable ? PLAIN_TREES : 1, (quality) => renderer.setQuality(quality), query, isSmall ? SMALL : BIG);
+  const picture = harness || !chosen ? undefined
+    : new Picture({ card: renderer.adapterDescription, pixels: 1920 * 1080, build: `${import.meta.url} ${isSmall ? 'small' : 'big'}` }, improvable, (quality) => renderer.setQuality(quality), query,
+      !isSmall ? BIG : touched ? SMALL : chosen.light ? LIGHT : SMALL_COMPUTER, isSmall ? null : await chosen.tested());
+  let mode = picture?.settings.mode;
+  picture?.onChange(() => {
+    if (picture.settings.mode === mode) return;
+    mode = picture.settings.mode;
+    // An address that asks for a level would win over the one that was just chosen.
+    const next = new URL(location.href);
+    next.searchParams.delete('picture');
+    if (modeFor(next.searchParams) !== mode || !chosen!.leaves(mode)) return;
+    history.replaceState(null, '', next);
+    location.reload();
+  });
   if (losses.count > 0) picture?.lower();
 
   const fit = () => {
@@ -220,6 +239,8 @@ async function main() {
   };
 
   const slowMotion = new SlowMotion();
+  const brakes = new Brakes();
+  const cooling = new Cooling();
   const wheels = new Turning();
   const inside = new Inside(groups.includes('cutaway') ? whole3d : null, () => renderer);
   const buildInput = (mode: RenderMode, dt: number, timeS: number): FrameInput => {
@@ -230,8 +251,13 @@ async function main() {
     d.forEach((v, i) => shared.setControl('listener_forward', v / len, i));
     shared.setControl('xray', view.body?.inside ?? 0);
     const state = shared.refresh();
+    brakes.update(shared, dt);
+    // Captures say themselves how warm the engine is.
+    if (!harness) cooling.update(shared, timeS);
     slowMotion.apply(state, dt);
     const turning = wheels.read([...new Float32Array(state.buffer, SnapshotField.wheel_angle.at * 4, SnapshotField.wheel_angle.n)], dt);
+    // While a hot engine gets less than the foot asks for, the pedal in the car still stands where the foot is.
+    if (cooling.power < 1) new Float32Array(state.buffer)[ControlField.throttle.at] = controlsOf(app).driver.throttle;
     const pose = solvePose(state, slowMotion.shift);
     const presence = depart(pose, view.body);
     // A lamp goes out before it leaves.
@@ -253,6 +279,9 @@ async function main() {
         driveMode: shared.getControl('drive_mode'),
         engineRunning: shared.snapshot('engine_state') > 0,
         cabinLight: shared.getControl('cabin_light') * lit(PartId.InteriorStatic),
+        discsK: brakes.kelvin,
+        brake: shared.getControl('brake'),
+        heat: cooling.heat,
       },
       timeS,
     };
@@ -280,6 +309,8 @@ async function main() {
     pick: (x, y) => orNone(renderer.pick(x, y, buildInput('realtime', 0, performance.now() / 1000)), null),
     ranges,
     slowMotion,
+    brakes,
+    cooling,
     seesInside: !isSmall,
     // Of the small car there may be more later.
     get triangles() { return { car: built.triangleCount, inside: inside.triangles }; },
@@ -387,11 +418,12 @@ async function main() {
   /** What the card spent on a frame, by its own clock if it has one. */
   const account = (sent: number, live: boolean, seen: Pick<Finished, 'place' | 'moving' | 'led' | 'passing'>) => {
     const at = performance.now();
-    const { gpuMs } = renderer.stats();
+    const { gpuMs, passes } = renderer.stats();
     // The clock of a frame is read a little after its end: the first one after a rest would tell of the path tracer.
     if (live && finished.live) {
       picture!.finished({
         ms: gpuMs ?? at - Math.max(sent, finished.at),
+        passes,
         between: at - finished.at,
         // Without that clock everything else the computer does is in it. On the start screen hardly anything is drawn yet.
         counts: !(dawn && gate!.closed) && !renderer.improving && !renderer.baking && (gpuMs !== null || complete),

@@ -78,3 +78,19 @@ test('the cabin light comes up with the first door and goes a moment after the l
   expect(go(0.9, [0, 0])).toBeLessThan(0.7);
   expect(go(1, [0, 0])).toBe(0);
 });
+
+test('a pressed part can be taken back for as long as it is outlined', () => {
+  const a = new Attention();
+  a.over = 'door';
+  run(a, 0.1);
+  expect(a.returning).toBe(null);
+  a.press('door');
+  a.over = null;
+  run(a, 1);
+  expect(a.returning).toBe('door');
+  run(a, 1);
+  expect(a.returning).toBe(null);
+  a.press('door');
+  a.movedOn();
+  expect(a.returning).toBe(null);
+});

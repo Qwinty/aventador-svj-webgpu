@@ -30,7 +30,8 @@ const NEAREST = 32u;
 
 @vertex fn side_vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let c = corner_at(i);
-  if (!c.solid) { return vec4f(2.0, 2.0, 0.5, 1.0); }
+  // A part without the last 1 in its matrix is looked at but not there (`returning` in shares.ts).
+  if (!c.solid || pose[c.part][3].w == 0.0) { return vec4f(2.0, 2.0, 0.5, 1.0); }
   return side.matrix * (pose[c.part] * vec4f(c.p, 1.0));
 }
 

@@ -1,9 +1,10 @@
 // Plays recorded frame times to an Auto as the page would (`loop` in main.ts): a frame begins with a refresh of the screen if fewer
 // than two are under way, the card works on one after the other. For replay.test.js and web/scripts/auto_replay.mjs.
-import { expected } from './auto';
+import { expected, lossOf } from './auto';
 import { BIG } from './levels';
 
 const median = (list) => list.toSorted((a, b) => a - b)[list.length >> 1];
+const FULL_HD = 1920 * 1080;
 const SETTLE_S = 0.4;
 const QUEUED = 2;
 /** What a view is to Auto. */
@@ -21,15 +22,15 @@ export function worldOf(views, pixels, tables = BIG) {
     return my + slope * (scale ** 2 - mx);
   };
   const found = new Map();
-  const costOf = (view, { level, scale }) => {
-    const same = runs[view].filter((r) => r.level === level || tables.enough !== null);
-    const list = same.length > 0 ? same : runs[view].filter((r) => r.level === (level === 'low' ? 'medium' : 'high'));
+  const costOf = (view, { mix, scale }) => {
+    const same = runs[view].filter((r) => r.mix === mix || tables.enough !== null);
+    const list = same.length > 0 ? same : runs[view].filter((r) => r.mix === (tables.mixes[mix].knobs.reflections === 'full' ? 'high' : 'medium'));
     const near = list.reduce((a, b) => (Math.abs(b.scale - scale) < Math.abs(a.scale - scale) ? b : a));
-    const middle = same.length > 0 ? line(list, scale) : (near.middle * expected(1, { level, scale }, pixels, tables)) / expected(1, near, pixels, tables);
+    const middle = same.length > 0 ? line(list, scale) : (near.middle * expected(1, { mix, scale }, pixels, tables)) / expected(1, near, pixels, tables);
     return near.frames.map((ms) => (ms / near.middle) * middle);
   };
   return (view, choice, n) => {
-    const key = `${view} ${choice.level} ${choice.scale}`;
+    const key = `${view} ${choice.mix} ${choice.scale}`;
     if (!found.has(key)) found.set(key, costOf(view, choice));
     const frames = found.get(key);
     return frames[n % frames.length];
@@ -41,7 +42,7 @@ export function worldOf(views, pixels, tables = BIG) {
  * body on its way: `leaving` times as dear as the closed car, at `leavingSize` of the size). `load(t)`: how many times as long everything takes. `stalls`: [t, ms]
  * by which the first frame from then on is late. `offset`: seconds of a refresh by which the card's work lies apart from it. `away`: [from, to] in which the page is hidden. `idle`: what the card waits after each frame, as a share of it.
  */
-export function replay(auto, world, steps, { hz = 60, load = () => 1, stalls = [], away = [], idle = 0, offset = 0, leaving = 1.2, leavingSize = 1, seesInside = true } = {}) {
+export function replay(auto, world, steps, { hz = 60, load = () => 1, stalls = [], away = [], idle = 0, offset = 0, leaving = 1.2, leavingSize = 1, seesInside = true, tables = BIG } = {}) {
   const ends = [];
   steps.reduce((sum, [seconds]) => (ends.push(sum + seconds), sum + seconds), 0);
   const total = ends.at(-1);
@@ -71,8 +72,8 @@ export function replay(auto, world, steps, { hz = 60, load = () => 1, stalls = [
     const inside = t - (ends[step] - seconds);
     const travels = inside < 1.2 && how !== 'stands';
     const isLeaving = how === 'leaves';
-    const { level, scale } = auto.choice;
-    const ms = world(isLeaving ? 'front34' : view, { level, scale: isLeaving ? scale * leavingSize : scale }, n++) * load(t) * (isLeaving ? leaving : 1);
+    const { mix, scale } = auto.choice;
+    const ms = world(isLeaving ? 'front34' : view, { mix, scale: isLeaving ? scale * leavingSize : scale }, n++) * load(t) * (isLeaving ? leaving : 1);
     const late = stalls[stalled]?.[0] <= t ? stalls[stalled++][1] : 0;
     free = Math.max(free, t) + (ms * (1 + idle) + late) / 1000;
     under.push({ done: free, ms, began: t, seen: {
@@ -80,22 +81,23 @@ export function replay(auto, world, steps, { hz = 60, load = () => 1, stalls = [
       moving: travels || how === 'turns' || (how === 'moves' && inside % 7 < 4),
     } });
   }
-  return { log, changes, ...sum(log, changes) };
+  return { log, changes, ...sum(log, changes, tables) };
 }
 
 /** The mean of three, for what a refresh more or less decides. `make()`: an Auto. */
 export function replays(make, world, steps, options = {}) {
   const runs = [0, 0.004, 0.009].map((offset) => replay(make(), world, steps, { ...options, offset }));
-  const mean = Object.fromEntries(['count', 'still', 'swings', 'slow', 'flight', 'smooth', 'size', 'high'].map((key) => [key, runs.reduce((all, r) => all + r[key], 0) / runs.length]));
+  const mean = Object.fromEntries(['count', 'still', 'swings', 'slow', 'flight', 'under40', 'smooth', 'loss'].map((key) => [key, runs.reduce((all, r) => all + r[key], 0) / runs.length]));
   return { ...mean, closest: Math.min(...runs.map((r) => r.closest)), changes: runs[0].changes };
 }
 
 /** Rates are those of the last half second. Frames that something else has held up tell nothing of a level. `flight`: how much of
- * `slow` is the body on its way, to which no Auto may answer. */
-function sum(all, changes) {
+ * `slow` is the body on its way, to which no Auto may answer. `loss`: what the picture lacked on the average (`lossOf`). */
+function sum(all, changes, tables) {
   const log = all.filter((f) => f.dt < 0.25);
   const time = log.reduce((s, f) => s + f.dt, 0);
-  let [from, held, slow, flight, smooth, size, high] = [0, 0, 0, 0, 0, 0, 0];
+  const lacks = (choice) => lossOf(choice, FULL_HD, tables);
+  let [from, held, slow, flight, under40, smooth, loss] = [0, 0, 0, 0, 0, 0, 0];
   log.forEach((f, i) => {
     const { dt } = f;
     held += f.dt;
@@ -103,16 +105,15 @@ function sum(all, changes) {
     const rate = (i - from + 1) / held;
     if (rate < 29.5) slow += dt;
     if (rate < 29.5 && f.leaving) flight += dt;
+    if (rate < 38 && !f.leaving) under40 += dt;
     if (rate > 55) smooth += dt;
-    size += f.choice.scale * dt;
-    if (f.choice.level === 'high' || f.choice.level === 'ultra') high += dt;
+    loss += lacks(f.choice) * dt;
   });
   const still = changes.filter((c) => !c.moving);
-  const fineness = ({ level, scale }) => expected(1, { level, scale }, 1920 * 1080);
   // Finer, then coarser again within half a minute at the same place, or the other way round.
   const swings = changes.filter((c, i) => i > 0 && c.t - changes[i - 1].t < 30 && c.view === changes[i - 1].view
-    && Math.sign(fineness(c.to) - fineness(c.from)) !== Math.sign(fineness(changes[i - 1].to) - fineness(changes[i - 1].from))).length;
-  return { count: changes.length, still: still.length, swings, slow: slow / time, flight: flight / time, smooth: smooth / time, size: size / time, high: high / time, closest: Math.min(Infinity, ...still.map((c) => c.t - (changes[changes.indexOf(c) - 1]?.t ?? -Infinity))) };
+    && Math.sign(lacks(c.to) - lacks(c.from)) !== Math.sign(lacks(changes[i - 1].to) - lacks(changes[i - 1].from))).length;
+  return { count: changes.length, still: still.length, swings, slow: slow / time, flight: flight / time, under40: under40 / time, smooth: smooth / time, loss: loss / time, closest: Math.min(Infinity, ...still.map((c) => c.t - (changes[changes.indexOf(c) - 1]?.t ?? -Infinity))) };
 }
 
 const TOUR = [[12, 'front34'], [14, 'seat'], [10, 'front34'], [12, 'engine'], [9, 'wheel'], [9, 'doors'], [2.4, 'bare', 'leaves'], [14, 'bare'], [10, 'inside'], [2.4, 'front34', 'leaves'], [10, 'front34'], [14, 'seat'], [8, 'engine']];

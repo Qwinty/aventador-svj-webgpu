@@ -79,7 +79,7 @@ WORDS = [
     "STRADA", "SPORT", "CORSA", "R", "N", "ESC", "ANT", "POST", "CARICO", "ALA", "SISTEMA ALA", "Cx", "RPM", "x1000", "km", "km/h", "0.0",
     "FM", "102.4 MHz", "°C", "Bar", "170", "130", "50", "10", "4", "0",
     "Navigation", "TMC", "Memory", "Route", "Nav-Info", "Map", "Country", "Town/Postcode", "Street", "Italy", "Special dest.", "Start guidance",
-    "20.5°C", "16:38", "1234567", "001011", "380",
+    "20.5°C", "16:38", "1234567", "001011", "380", "Engine too hot",
 ]
 
 

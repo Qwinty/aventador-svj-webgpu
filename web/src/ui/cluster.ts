@@ -1,4 +1,4 @@
-// The instruments along the bottom edge: start button, drive mode, tachometer, throttle pedal.
+// The instruments along the bottom edge: start button, drive mode, tachometer, pedals.
 import type { App } from '../contracts';
 import { FUEL_CUT_RPM, REDLINE_RPM } from '../generated/abi';
 import { DRIVE_MODES, type Controls } from '../interaction/controls';
@@ -11,6 +11,8 @@ const SCALE_RPM = 9000;
 const READOUT_RPM = 50;
 /** The mouse asks for the bar within this distance of the lower edge. */
 const NEAR_PX = 130;
+/** From here on the brake pedal says how hot the discs are, C, in steps of so many degrees. */
+const [WARM_C, STEP_C] = [100, 10];
 
 export function createCluster(app: App, controls: Controls): HTMLElement {
   const startWord = h('span', {});
@@ -46,8 +48,13 @@ export function createCluster(app: App, controls: Controls): HTMLElement {
   gears.hidden = true;
 
   const hint = h('p', { class: 'hint', role: 'status' });
-  const pedal = createPedal(controls);
-  const cluster = h('section', { class: 'cluster', 'aria-label': 'Engine' }, hint, start, modes.node, gears, revs, scale, pedal.node);
+  const { driver } = controls;
+  const gas = createPedal('Throttle', { press: (level) => driver.press('pedal', level, true), tap: () => driver.press('pedal'), release: () => driver.release('pedal') });
+  // Only on the lift: elsewhere nothing turns that it could stop.
+  const brake = createPedal('Brake', { press: (level) => driver.pressBrake('brake pedal', level), tap: () => driver.pressBrake('brake pedal'), release: () => driver.release('brake pedal') });
+  brake.node.hidden = true;
+  const pedals = h('div', { class: 'pedals' }, brake.node, gas.node);
+  const cluster = h('section', { class: 'cluster', 'aria-label': 'Engine' }, hint, start, modes.node, gears, revs, scale, pedals);
 
   // Live values: transforms and one short text, written only when they change.
   const setNeedle = latch((at: string) => {
@@ -64,6 +71,11 @@ export function createCluster(app: App, controls: Controls): HTMLElement {
     lower.disabled = at === REVERSE;
     higher.disabled = at === TOP_GEAR;
   });
+  const setHeat = latch((celsius: number) => { brake.word.textContent = celsius < WARM_C ? 'Brake' : `${celsius} \u00b0C`; });
+  const setCut = latch((cut: boolean) => {
+    gas.word.textContent = cut ? 'Too hot' : 'Throttle';
+    gas.word.classList.toggle('hot', cut);
+  });
   const setSpeed = latch((kmh: number) => { speed.textContent = `${kmh}`; });
   app.onFrameReady(({ live: { rpm, speedKmh } }) => {
     if (!controls.visible) return;
@@ -72,8 +84,11 @@ export function createCluster(app: App, controls: Controls): HTMLElement {
     setNeedle(((Math.min(rpm, FUEL_CUT_RPM + 200) / SCALE_RPM) * 100).toFixed(1));
     setReadout(Math.round(rpm / READOUT_RPM) * READOUT_RPM);
     setHot(rpm >= REDLINE_RPM);
-    pedal.level(controls.driver.throttle);
-    setGas(controls.driver.throttle > 0.02);
+    gas.level(driver.throttle);
+    setCut(app.cooling.cut && controls.engineOn);
+    brake.level(driver.brake);
+    setHeat(Math.round((app.brakes.hottest - 273) / STEP_C) * STEP_C);
+    setGas(driver.throttle > 0.02 || driver.brake > 0.02);
   });
 
   // In the seat the car's own instruments do this job. The bar comes back when the mouse comes near.
@@ -82,7 +97,7 @@ export function createCluster(app: App, controls: Controls): HTMLElement {
 
   controls.onChange(() => {
     cluster.classList.toggle('seated', !controls.director.inOrbit);
-    gears.hidden = !controls.lift.up;
+    gears.hidden = brake.node.hidden = !controls.lift.up;
     cluster.classList.toggle('lifted', controls.lift.up);
     const on = controls.engineOn;
     reword(startWord, on ? 'Stop' : 'Start');
@@ -97,21 +112,21 @@ export function createCluster(app: App, controls: Controls): HTMLElement {
 }
 
 /** Pressing nearer the top pushes further; sliding while held modulates. */
-function createPedal(controls: Controls) {
+function createPedal(name: string, foot: { press(level: number): void; tap(): void; release(): void }) {
   const fill = h('i', {});
   const ribs = s('svg', { viewBox: '0 0 44 72', 'aria-hidden': 'true' });
   for (let y = 14; y <= 58; y += 11) ribs.append(s('line', { x1: '11', x2: '33', y1: `${y}`, y2: `${y}` }));
-  const plate = h('button', { type: 'button', class: 'plate', 'aria-label': 'Throttle, press and hold' }, fill, ribs);
-  const node = h('div', { class: 'pedal' }, plate, h('span', { 'aria-hidden': 'true' }, 'Throttle'));
-  const { driver } = controls;
+  const plate = h('button', { type: 'button', class: 'plate', 'aria-label': `${name}, press and hold` }, fill, ribs);
+  const word = h('span', { 'aria-hidden': 'true' }, name);
+  const node = h('div', { class: 'pedal' }, plate, word);
   let box: DOMRect | null = null;
   const press = (e: PointerEvent) => {
     const up = 1 - (e.clientY - box!.top) / box!.height;
-    driver.press('pedal', Math.min(1, Math.max(0.2, 0.2 + (up / 0.6) * 0.8)), true);
+    foot.press(Math.min(1, Math.max(0.2, 0.2 + (up / 0.6) * 0.8)));
   };
   const release = () => {
     box = null;
-    driver.release('pedal');
+    foot.release();
     plate.classList.remove('held');
   };
   plate.addEventListener('pointerdown', (e) => {
@@ -131,12 +146,12 @@ function createPedal(controls: Controls) {
   plate.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' && e.code !== 'Enter') return;
     e.preventDefault();
-    if (!e.repeat) driver.press('pedal');
+    if (!e.repeat) foot.tap();
   });
   plate.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.code === 'Enter') release(); });
   // The window went away: a slide that goes on must not press the pedal again.
   addEventListener('blur', release);
   document.addEventListener('visibilitychange', release);
   const setLevel = latch((v: string) => { fill.style.transform = `scaleY(${v})`; });
-  return { node, level: (v: number) => setLevel(v.toFixed(2)) };
+  return { node, word, level: (v: number) => setLevel(v.toFixed(2)) };
 }

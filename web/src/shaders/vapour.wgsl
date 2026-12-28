@@ -67,7 +67,7 @@ fn scattered(p: vec3f) -> vec3f {
   }
   for (var side = -1.0; side < 2.0; side += 2.0) {
     let to = TAIL_LAMP * vec3f(side, 1.0, 1.0) - p;
-    sum += TAIL_POWER / (dot(to, to) + 0.015);
+    sum += TAIL_POWER * select(1.0, BRAKING, is_braking()) / (dot(to, to) + 0.015);
   }
   return sum / (4.0 * PI) + flame_light(p, vec3f(0.0)) * 0.10;
 }

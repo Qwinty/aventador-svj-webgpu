@@ -1,0 +1,10 @@
+/* Under the name (claim.ts): beside the drawing, never on it, and the line stays where it is. */
+.claim { position: absolute; left: var(--edge-left); top: calc(var(--row-top) + var(--safe-top) + var(--row) + 4px); display: grid; max-width: min(34em, 100% - 2 * var(--edge-left)); color: #c9c8c3; font: 16px/1.45 var(--font-text); text-align: left; text-wrap: pretty; pointer-events: none; }
+
+/* A phone lying down: the drawing takes the height, the corner left of the line is free. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .claim { inset: auto auto calc(14px + var(--safe-bottom)) var(--edge-left); width: calc(50% - 140px - 20px - var(--edge-left)); max-width: 300px; font-size: 13px; line-height: 1.35; }
+}
+
+/* An upright phone: over the car, where it stays black. */
+.start-screen > .claim { left: 50%; top: calc(72px + var(--safe-top)); transform: translateX(-50%); width: min(340px, 100% - 48px); font-size: 15px; text-align: center; text-wrap: balance; }

@@ -65,8 +65,12 @@ const remembered = {
   set telemetry(how: string) { try { localStorage.setItem(TELEMETRY, how); } catch { /* for this visit only */ } },
 };
 
-/** Pressed by a click on the thing itself. */
+/** What is pressed, not opened. Every click on one of them counts. */
 const KEYS_OF_CAR = ['button', 'cover', 'paddleDown', 'paddleUp', 'reverse'] as const satisfies readonly TargetName[];
+/** Whether what lies under the cursor was aimed at: neither on a way the page chose nor in the entrance, which is the only one besides
+ *  the change to winter and back to set the lamps of the hall. A hand on the camera has aimed. */
+export const isAimed = (camera: { gliding: boolean }, hall: unknown, winterMoves: boolean): boolean => !camera.gliding && (hall === undefined || winterMoves);
+export const isKeyOfCar = (target: TargetName | null): boolean => KEYS_OF_CAR.some((name) => name === target);
 
 export class Controls {
   readonly openings: Openings;
@@ -127,7 +131,7 @@ export class Controls {
   private readonly listeners: (() => void)[] = [];
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   /** The frame on screen. */
-  picture: Pick<FrameInput, 'camera' | 'pose'> | null = null;
+  picture: Pick<FrameInput, 'camera' | 'pose' | 'view'> | null = null;
   /** Start and stop requests the audio thread has not seen yet, because it is not running. */
   private waitingToStart = false;
   private waking = false;
@@ -625,14 +629,19 @@ export class Controls {
     this.changed();
   }
 
-  /** Whether a click on the part itself does what its button does. Only for the start button, its cover, the shift paddles
-   *  and the key R, from as near as one could reach them: they are keys. A door or a lid would open by accident. */
-  answers(target: TargetName | null): target is (typeof KEYS_OF_CAR)[number] {
+  /** Whether a click on the part itself does what its button does. From outside doors, lids and wing do; from a seat they keep their
+   *  buttons. The start button, its cover, the shift paddles and the key R do from as near as one could reach them. */
+  answers(target: TargetName | null): target is TargetName {
+    if (!target || this.bodyMissing || !this.visible || !this.picture) return false;
     const key = KEYS_OF_CAR.find((name) => name === target);
-    if (!key || this.bodyMissing || !this.visible || !this.picture) return false;
+    // The engine cover is gone when it is open, and a click into the engine means what lies there: only its button closes it.
+    if (!key) return this.director.inOrbit && !(target === 'deck' && this.openings.isOpen('deck'));
     const [x, y, z] = this.picture.camera.eye;
     return Math.hypot(...[x, y - this.lift.raised, z].map((v, i) => v - SPOTS[key].at[i])) < SPOTS[key].within!;
   }
+
+  /** Whether a click that begins now may move a part. */
+  get calm(): boolean { return isAimed(this.app.camera, this.picture?.view.hall, this.winterChange.moving); }
 
   /** The button on a part. */
   activate(target: TargetName): void {
@@ -660,7 +669,7 @@ export class Controls {
   private update(dt: number): void {
     const { shared, view } = this.app;
     this.advancePress(dt);
-    this.driver.update(dt);
+    this.driver.update(dt, this.app.brakes.grip, this.lift.braked, this.app.cooling.power);
     this.paintChange.update(dt, this.reducedMotion.matches);
     this.lightChange.update(dt, this.reducedMotion.matches);
     this.winterChange.update(dt, this.reducedMotion.matches);

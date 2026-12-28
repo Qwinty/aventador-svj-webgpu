@@ -255,7 +255,7 @@ export class Scene {
     const reflections = this.dissolving ? Math.min(this.quality.reflections, 1) : this.quality.reflections;
     this.wordsU32.set([{ off: 0, rays: 1, baked: 2 }[this.shadows], reflections, surfaces], QUALITY_AT);
     w[QUALITY_AT + 3] = bareness(view.body);
-    w[GEAR_AT] = this.lamps.gear(input.live.gear);
+    w[GEAR_AT] = this.lamps.gear(input.live.gear, input.live.brake);
     w[PACE_AT] = pace;
     w[PACE_AT + 1] = swift;
     queue.writeBuffer(this.frameBuffer, 0, w);

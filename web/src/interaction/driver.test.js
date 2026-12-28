@@ -70,6 +70,19 @@ test('a tap blips, a hold revs, letting go returns to idle', () => {
   expect(shared.snapshot('gear')).toBe(0);
 }, 30_000);
 
+test('releaseAll lets the brake go without another frame, unless the lift holds it', () => {
+  const { shared, driver } = car();
+  driver.pressBrake('key S');
+  for (let i = 0; i < 60; i++) driver.update(FRAME);
+  expect(shared.getControl('brake')).toBe(1);
+  driver.releaseAll();
+  expect(shared.getControl('brake')).toBe(0);
+  shared.setControl('brake', 1);
+  driver.update(FRAME, 1, true);
+  driver.releaseAll();
+  expect(shared.getControl('brake')).toBe(1);
+});
+
 test('releaseAll lifts the pedal without another frame, and it stays up', () => {
   const { shared, driver } = car();
   driver.press('key');

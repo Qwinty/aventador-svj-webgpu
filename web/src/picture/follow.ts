@@ -1,6 +1,6 @@
 // Auto at work: each place around the car keeps the level that was found for it, and only what stays too slow, or has long had
 // time left, changes it. Knows neither page nor renderer: times in, decisions out.
-import { AIM_FPS, budget, expected, LEAST_FPS, median, rungs, slownessOf, type Choice, type Slowness } from './auto';
+import { AIM_FPS, budget, expected, leastOf, limitOf, lossOf, median, rungs, slownessOf, takesLeast, type Choice, type Slowness } from './auto';
 import { BIG, type Tables } from './levels';
 import { ENTRANCE, isPlace, type Place } from './place';
 
@@ -27,8 +27,9 @@ export interface Drawn {
 
 /** So long frames must have been too slow before the picture gets coarser, and so long fast enough before it gets finer. */
 const DOWN_S = 1.5;
-/** The same where even the least rate is missed. */
-const DOWN_AT_LEAST_S = 0.7;
+/** The same where not even 30 pictures a second are left. */
+const STUTTERS_S = 0.7;
+const STUTTERS_MS = budget(30);
 const UP_S = 8;
 const LONGEST_UP_S = 120;
 /** A step up that has to be taken back within this time doubles the next wait. */
@@ -37,10 +38,9 @@ const REGRET_S = 30;
 const APART_S = 10;
 /** Above this share of the wanted rate's budget frames are too slow. The least rate allows nothing on top. */
 const TOO_MUCH = 1.08;
-/** Whatever a level is chosen for may take this much of the least rate's budget: right at its edge every second frame is late. */
-const EASY = 0.9;
-/** A finer picture must leave this much of it. */
+/** A finer picture must leave this much of what it was chosen for: less where that has some to spare already. */
 const FITS = 0.9;
+const FITS_LEAST = 0.95;
 /** Frames after which a median says something, and the seconds it is taken from. */
 const FEWEST = 8;
 const RECENT_S = 0.75;
@@ -87,9 +87,9 @@ export class Follow {
   hasNews = false;
 
   /** `slowness`: what the entrance showed. `isSame`: `known` was found out with as many pixels and for the same rate. */
-  constructor(private readonly slowness: Slowness, isLow: boolean, private readonly pixels: number, private readonly fps = AIM_FPS,
+  constructor(private readonly slowness: Slowness, isSoft: boolean, private readonly pixels: number, private readonly fps = AIM_FPS,
     private readonly tables: Tables = BIG, known: Known = {}, isSame = true, public place: Place = ENTRANCE) {
-    this.all = rungs(isLow, pixels, tables);
+    this.all = rungs(isSoft, pixels, tables);
     this.known = isSame ? { ...known } : Object.fromEntries(Object.entries(known).map(([at, { slowness: slow }]) => [at, { ...this.finest(this.all, (c) => this.expected(slow, c)), slowness: slow }]));
     this.choice = this.wanted(place);
   }
@@ -116,7 +116,7 @@ export class Follow {
     if (this.there >= NOTES_S) this.note(now);
     const at = this.rank(this.choice);
     this.slow = now > this.most(this.choice) ? this.slow + dt : 0;
-    if (this.slow >= (this.isLeast(this.choice) ? DOWN_AT_LEAST_S : DOWN_S) && (moving || this.since >= APART_S) && at < this.all.length - 1) {
+    if (this.slow >= (now > STUTTERS_MS ? STUTTERS_S : DOWN_S) && (moving || this.since >= APART_S) && at < this.all.length - 1) {
       if (this.sinceUp < REGRET_S) this.wait = Math.min(LONGEST_UP_S, this.wait * 2);
       const coarser = this.finest(this.all.slice(at + 1), (c) => this.at(now, c));
       this.note(now, coarser);
@@ -164,9 +164,9 @@ export class Follow {
   }
 
   /** How many times as much as at the entrance a place takes that nobody has been to yet. On the careful side. */
-  private dear(place: Place, { level }: Choice): number {
-    const { cost, dear } = this.tables;
-    return place === ENTRANCE ? 1 : Math.max(cost[level].dearest, dear?.[place] ?? 1);
+  private dear(place: Place, { mix }: Choice): number {
+    const { mixes, dear } = this.tables;
+    return place === ENTRANCE ? 1 : Math.max(mixes[mix].cost.dearest, dear?.[place] ?? 1);
   }
 
   /** What frames of `now` ms with the choice in force say about this place. `coarser`: what is taken instead from now on. */
@@ -175,11 +175,12 @@ export class Follow {
     const choice = coarser ?? this.choice;
     const slowness = slownessOf(now, this.choice, this.pixels, this.tables);
     const found = known[place];
-    if (!found) {
+    // Whatever was found while something else kept the machine busy is no better than nothing.
+    if (!found || (!coarser && slowness < found.slowness * WAS_BUSY)) {
       // Next time it begins with the finest that these frames leave room for.
       const best = this.all.slice(0, this.rank(choice)).find((c) => this.holds(now, c)) ?? choice;
       if (best !== choice) untried.add(place);
-      this.keep(place, best, slowness / (load > BUSY ? load : 1), slowness);
+      this.keep(place, best, slowness / (!found && load > BUSY ? load : 1), slowness);
       return;
     }
     const step = this.rank(choice) - this.rank(found);
@@ -189,7 +190,7 @@ export class Follow {
     if (step > 0 && untried.has(place)) this.load = slowness / found.slowness;
     // A finer picture under a load says nothing new about how fast the machine is without it.
     else if (step < 0) this.keep(place, choice, Math.min(slowness, found.slowness), slowness);
-    else if (slowness < found.slowness * WAS_BUSY || (step > 0 && isNew)) this.keep(place, choice, slowness, slowness);
+    else if (step > 0 && isNew) this.keep(place, choice, slowness, slowness);
     else {
       this.load = slowness / found.slowness;
       this.last.set(place, { choice, load: this.load });
@@ -202,45 +203,38 @@ export class Follow {
     this.hasNews = true;
   }
 
-  /** The next finer choice that holds. Where a place had a better one before a load came it is that; up to `enough` the way is one
-   * step, unless the last one had to be taken back. */
+  /** The next finer choice that holds. Where a place had a better one before a load came it is that; among those that are worth the least
+   * rate only the way is one step, unless the last one had to be taken back. */
   private finer(now: number, at: number): Choice | null {
     const holds = (c: Choice) => this.holds(now, c);
     const finer = this.all.slice(0, at);
     const next = finer.at(-1);
     if (!next || !holds(next)) return null;
     if (this.wait > UP_S) return next;
-    const { enough } = this.tables;
     const found = this.known[this.place];
     const before = found && finer.slice(this.rank(found)).find(holds);
-    return before ?? (enough === null ? undefined : finer.find((c) => c.scale <= enough && holds(c))) ?? next;
+    return before ?? finer.find((c) => takesLeast(c, this.tables) && holds(c)) ?? next;
   }
 
-  private holds(now: number, choice: Choice): boolean { return this.at(now, choice) < this.limit(choice) * FITS; }
+  private holds(now: number, choice: Choice): boolean { return this.at(now, choice) < this.limit(choice) * (takesLeast(choice, this.tables) ? FITS_LEAST : FITS); }
 
-  /** The first that holds the wanted rate; where size alone counts it need not be coarser than `enough` while the least rate holds. */
+  /** The first that holds the rate it is worth. */
   private finest(from: readonly Choice[], ms: (choice: Choice) => number): Choice {
     return from.find((c) => ms(c) <= this.limit(c)) ?? from.at(-1)!;
   }
-  /** What a frame may take for a level to be chosen. */
-  private limit(choice: Choice): number { return this.isLeast(choice) ? this.least * EASY : budget(this.fps); }
+  private limit(choice: Choice): number { return limitOf(choice, this.fps, this.tables); }
   /** What it may take before it is too much. */
-  private most(choice: Choice): number { return this.isLeast(choice) ? this.least : budget(this.fps) * TOO_MUCH; }
-  private isLeast({ scale }: Choice): boolean { return this.tables.enough !== null && scale <= this.tables.enough; }
-  private get least(): number { return budget(Math.min(LEAST_FPS, this.fps)); }
+  private most(choice: Choice): number { return takesLeast(choice, this.tables) ? leastOf(this.fps, this.tables) : budget(this.fps) * TOO_MUCH; }
 
   private expected(slowness: Slowness, choice: Choice): number { return expected(slowness, choice, this.pixels, this.tables); }
 
-  /** What a frame would take with another choice. Not every place makes a higher level as much dearer as the entrance does. */
-  private at(ms: number, choice: Choice): number {
-    const { cost } = this.tables;
-    const dearer = this.place === ENTRANCE ? 1 : Math.max(1, cost[choice.level].dearest / cost[this.choice.level].dearest);
-    return (ms * dearer * this.expected(1, choice)) / this.expected(1, this.choice);
-  }
+  /** What a frame would take with another choice. */
+  private at(ms: number, choice: Choice): number { return (ms * this.expected(1, choice)) / this.expected(1, this.choice); }
 
   /** The number of the rung nearest to it. */
-  private rank({ level, scale }: Choice): number {
-    const off = (c: Choice) => (c.level === level ? 0 : 10) + Math.abs(c.scale - scale);
+  private rank(choice: Choice): number {
+    const loss = lossOf(choice, this.pixels, this.tables);
+    const off = (c: Choice) => Math.abs(lossOf(c, this.pixels, this.tables) - loss);
     return this.all.reduce((best, c, i) => (off(c) < off(this.all[best]) ? i : best), 0);
   }
 
@@ -262,7 +256,7 @@ export class Follow {
 export function knownFrom(raw: unknown): Known {
   if (typeof raw !== 'object' || raw === null) return {};
   return Object.fromEntries(Object.entries(raw).filter(([place, found]) => {
-    const { level, scale, slowness } = (found ?? {}) as Partial<Record<keyof Found, unknown>>;
-    return isPlace(place) && typeof level === 'string' && Object.hasOwn(BIG.levels, level) && [scale, slowness].every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0);
+    const { mix, scale, slowness } = (found ?? {}) as Partial<Record<keyof Found, unknown>>;
+    return isPlace(place) && typeof mix === 'string' && Object.hasOwn(BIG.mixes, mix) && [scale, slowness].every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0);
   }));
 }

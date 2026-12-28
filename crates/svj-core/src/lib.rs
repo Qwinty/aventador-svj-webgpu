@@ -32,4 +32,4 @@ pub use state::{AudioStateSnapshot, ControlState};
 pub use vertex::SurfaceVertex;
 
 /// Bump on any layout change; geometry caches key on it.
-pub const ABI_VERSION: u32 = 17;
+pub const ABI_VERSION: u32 = 18;
