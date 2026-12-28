@@ -29,10 +29,10 @@ export const SMALL: Tables = {
 };
 
 /** On a computer pixels come before frames, as with the big renderer. Times against the front, 2026-12-28: a Vega 1.5 in the seat and over
- * the engine, a Radeon 780M 1.3 over the engine. */
+ * the engine, 1.6 to 1.7 close to it when one looks inside, a Radeon 780M 1.3 over the engine. */
 export const SMALL_COMPUTER: Tables = {
   ...SMALL, enough: 1, least: COMPUTER_FPS, clocked: false, leaving: undefined,
-  dear: { 'shut, near': 1.25, seat: 1.55, 'deck, far': 1.4, 'deck, near': 1.55, 'bare, far': 1.55, 'bare, near': 1.55 },
+  dear: { 'shut, near': 1.25, seat: 1.55, 'deck, far': 1.4, 'deck, near': 1.55, 'bare, far': 1.55, 'bare, near': 1.55, 'inside, far': 1.1, 'inside, near': 1.7 },
 };
 /** Where the big renderer could draw, only too slowly: this picture is its Low, whatever the size, and the other levels are the big one's. */
 export const LIGHT: Tables = { ...SMALL_COMPUTER, levels: { ...levels, low: { ...level('Low', 100), mostPixels: 2.1e6 } }, isLight: true };

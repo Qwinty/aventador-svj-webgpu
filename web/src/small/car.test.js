@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { MaterialId, PartId } from '../generated/abi';
 import { BOX_LOW, BOX_SIZE, kindOf } from './box';
-import { comesAs, differing, glimpsed, parting, Pieces, takeTunnel, visible } from './car';
+import { comesAs, differing, glimpsed, keepCasings, openedUp, parting, Pieces, takeTunnel, visible } from './car';
 
 /** To the end of what is cut into steps. */
 const through = (steps) => {
@@ -92,4 +92,22 @@ test('gearbox and shafts take the light they have without the tub, the tub itsel
   const light = new Uint32Array(9).fill(1);
   through(takeTunnel(places, light, new Uint32Array(9).fill(2)));
   expect([...light]).toEqual([2, 2, 2, 1, 1, 1, 1, 1, 1]);
+});
+
+/** One triangle of each part. */
+const partsOf = (...parts) => ({ places: Uint16Array.from(parts.flatMap((part) => [0, 1, 2].flatMap(() => [0, 0, 0, kindOf(MaterialId.aluminum_cast, part)]))), indices: Uint32Array.from({ length: parts.length * 3 }, (_, i) => i) });
+
+test('looking inside: casings come last and only where they show from outside, the rest where it shows either way', () => {
+  const mesh = partsOf(PartId.EngineCasing, PartId.Crankshaft, PartId.GearboxCasing, PartId.ExhaustHeaders, PartId.Piston);
+  // The gearbox casing is hidden, the crank shows through glass alone, the first piston not even then.
+  const { indices, parts } = through(openedUp(mesh, (k) => k === 0 || k === 9, (k) => k === 0 || k === 3 || k === 6));
+  expect([...indices]).toEqual([3, 4, 5, 9, 10, 11, 0, 1, 2]);
+  expect([parts.stays, parts.casings].map(({ first, all }) => [first, all])).toEqual([[0, 6], [6, 3]]);
+});
+
+test('a casing on its way to glass keeps the light it had, what is in it gets the light of the open engine', () => {
+  const { places } = partsOf(PartId.EngineCasing, PartId.Crankshaft);
+  const light = new Uint32Array(18).fill(2);
+  through(keepCasings(places, light, new Uint32Array(18).fill(1)));
+  expect([...light]).toEqual([...Array(9).fill(1), ...Array(9).fill(2)]);
 });

@@ -258,7 +258,9 @@ export interface App {
   /** How hot the discs are. */
   readonly brakes: import('./brakes').Brakes;
   readonly cooling: import('./cooling').Cooling;
-  /** Whether the renderer can turn casings to glass. The small one cannot, and has neither lens nor airflow. */
+  /** Drawn by the big renderer: only that has lens and airflow. */
+  readonly isBig: boolean;
+  /** Whether casings can turn to glass: not on a phone. */
   readonly seesInside: boolean;
   /** On the graphics card at this moment: of the car as it came, and what looking inside has added; null before. */
   readonly triangles: { car: number; inside: number | null };

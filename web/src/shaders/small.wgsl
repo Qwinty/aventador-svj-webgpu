@@ -276,6 +276,33 @@ struct DrawnLeaving { @location(0) surface: vec2u, @location(1) lit: vec4f, @bui
   return DrawnLeaving(d.surface, d.lit, samples_of(in.share, in.clip.xy));
 }
 
+// ---- looking inside ----
+
+/// The nearest casing of engine and gearbox as clear glass, laid over the shaded machinery. A phone never asks for it.
+struct Casing {
+  @invariant @builtin(position) clip: vec4f,
+  @location(0) n: vec3f,
+  @location(1) at: vec3f,
+}
+@vertex fn casing_vertex(v: SmallCorner) -> Casing {
+  let m = pose[v.place.w >> PART_SHIFT];
+  let p = m * rest_place(v.place);
+  return Casing(frame.view_projection * p, (m * vec4f(oct_decode(v.normal), 0.0)).xyz, p.xyz);
+}
+/// Blended as `one-minus-src`: the picture below is finished, and there light adds up like that.
+@fragment fn casing_surface(in: Casing) -> @location(0) vec4f {
+  var s: Surface;
+  s.n = normalize(in.n);
+  s.spread = saturate1(length(vec2f(length(dpdx(in.n)), length(dpdy(in.n)))));
+  let at = vec2i(in.clip.xy);
+  let shown = 0.25 * (f32(in.clip.z > textureLoad(depths, at, 0)) + f32(in.clip.z > textureLoad(depths, at, 1)) + f32(in.clip.z > textureLoad(depths, at, 2)) + f32(in.clip.z > textureLoad(depths, at, 3)));
+  if (shown <= 0.0) { return vec4f(0.0); }
+  let v = normalize(frame.eye - in.at);
+  let glass = casing_look(s, dot(s.n, v));
+  let light = glass.glow + glass.fresnel * lights_two(in.at, reflect(-v, s.n), 0.0, lobe_sigma(0.0, s.spread), vec3f(0.0)).wide;
+  return vec4f(srgb(film(light)) * (shown * frame.inside), 0.0);
+}
+
 @vertex fn floor_corners(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return frame.view_projection * vec4f((f32(i & 1u) * 2.0 - 1.0) * 30.0, 0.0, (f32(i >> 1u) * 2.0 - 1.0) * 30.0, 1.0);
 }

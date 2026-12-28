@@ -3,7 +3,7 @@ import { MaterialId, PartId } from '../generated/abi';
 import { openCache } from '../geometry/cache';
 import { isMechanics, TUB } from './mechanics';
 import type { Built, BuildJob, KeepJob, KeptJob, Piece, SmallGroup, Thinned, ThinJob } from './worker';
-import { handfuls, SMALL_FOLDER } from './store';
+import { handfuls, SMALL_FOLDER, type SmallFile } from './store';
 import type { SmallMesh } from './thin';
 import workerUrl from './worker?worker&url';
 
@@ -32,6 +32,8 @@ const SEAMS = 0.0006;
 const PRINTED = new Set<number>([MaterialId.leather_accent, MaterialId.backlit_legend, MaterialId.mode_legend, MaterialId.legend_green, MaterialId.start_button_lit, MaterialId.badge_gold, MaterialId.badge_black_enamel, MaterialId.caliper_logo, MaterialId.plaque_silver, MaterialId.plaque_ink]);
 /** Of the mechanics: nobody comes as close to them. */
 const MECHANICS = 0.001;
+/** Of what is in them: teeth of gears, right behind the glass. Only computers draw it. */
+const INTERNALS = 0.0006;
 /** Edges of the tub are no longer than this. */
 const WALLS = 0.12;
 /** The wheels first: they are the quickest thing worth looking at. The body takes two workers by itself. */
@@ -59,7 +61,7 @@ function errorsFor(piece: Piece): number[] {
     return [PRINTED.has(material) ? PRINT : material === MaterialId.stitch_accent ? SEAMS : part === PartId.SteeringWheel || DELICATE.has(material) ? CLOSE : INSIDE];
   }
   if (group === LAST) return [CABIN];
-  return [COARSE, kind === 'glass' ? PANES : kind === 'letters' ? LETTERS : LAMP_PARTS.has(part) || isTip(piece) ? LAMPS : isMechanics(group) ? MECHANICS : FINE];
+  return [COARSE, kind === 'glass' ? PANES : kind === 'letters' ? LETTERS : LAMP_PARTS.has(part) || isTip(piece) ? LAMPS : isMechanics(group) ? MECHANICS : group === 'internals' ? INTERNALS : FINE];
 }
 
 /** Milliseconds between two messages: the page draws there. */
@@ -88,9 +90,8 @@ export interface Sketched extends Pick<Piece, 'group' | 'part' | 'kind' | 'stage
 /** Resolves when the whole car has been handed over; `closed` is called when all but the mechanics have. `wasm`: the bytes of the module, to keep the car in the browser
  * and to take what an earlier visit kept; null: neither. */
 export async function buildSmallCar(module: Promise<WebAssembly.Module>, wasm: Promise<ArrayBuffer> | null, listener: Listener, closed: () => void, sketched?: (sketches: readonly Sketched[]) => void): Promise<void> {
-  const folder = wasm && !import.meta.env.DEV ? await openCache(await wasm, workerUrl, SMALL_FOLDER) : null;
-  // The page works without the store.
-  const kept = folder && await ask<Arrived[] | null>({ kept: folder }).catch(() => null);
+  const folder = await folderFor(wasm);
+  const kept = await keptIn(folder, 'car');
   if (kept) {
     kept.forEach(listener);
     closed();
@@ -101,7 +102,59 @@ export async function buildSmallCar(module: Promise<WebAssembly.Module>, wasm: P
     if (!piece.early) car.push(piece);
     listener(piece);
   }, closed, sketched);
-  if (folder) void ask(...handfuls(car).map((some, i, { length }) => ({ keep: folder, car: some, isLast: i === length - 1 }))).catch((error: unknown) => console.warn(error));
+  keep(folder, 'car', car);
+}
+
+const folderFor = async (wasm: Promise<ArrayBuffer> | null) => (wasm && !import.meta.env.DEV ? openCache(await wasm, workerUrl, SMALL_FOLDER) : null);
+/** The page works without the store. */
+const keptIn = async (folder: FileSystemDirectoryHandle | null, file: SmallFile) => folder && ask<Arrived[] | null>({ kept: folder, file }).catch(() => null);
+function keep(folder: FileSystemDirectoryHandle | null, file: SmallFile, pieces: readonly Arrived[]): void {
+  if (folder) void ask(...handfuls(pieces).map((some, i, { length }) => ({ keep: folder, file, car: some, isLast: i === length - 1 }))).catch((error: unknown) => console.warn(error));
+}
+
+/** What shows only when one looks inside: crank train, valves, gears. Nobody waits for it before they ask. */
+export async function buildInternals(module: Promise<WebAssembly.Module>, wasm: Promise<ArrayBuffer> | null): Promise<Arrived[]> {
+  const folder = await folderFor(wasm);
+  const kept = await keptIn(folder, 'internals');
+  if (kept) return kept;
+  const workers: Worker[] = [];
+  const failed = Promise.withResolvers<never>();
+  const startWorker = (name: string) => {
+    const worker = new Worker(workerUrl, { type: 'module', name });
+    worker.onerror = (e) => failed.reject(new Error(`inside of the small car, ${name}: ${e.message}`));
+    workers.push(worker);
+    return worker;
+  };
+  const waiting: Piece[] = [];
+  const internals: Arrived[] = [];
+  const work = async () => {
+    const compiled = await module;
+    await Promise.all((['internals', 'filters'] as const).map((build) => new Promise<void>((resolve) => {
+      const builder = startWorker(build);
+      builder.onmessage = ({ data }: MessageEvent<Piece | 'done'>) => { if (data === 'done') resolve(); else waiting.push(data); };
+      builder.postMessage({ module: compiled, build } satisfies BuildJob);
+    })));
+    // The largest first, so that none is left over at the end.
+    waiting.sort((a, b) => b.welded.indices.length - a.welded.indices.length);
+    await Promise.all(Array.from({ length: thinners() }, async (_, i) => {
+      const worker = startWorker(`thinner of the inside ${i}`);
+      for (let piece = waiting.shift(); piece; piece = waiting.shift()) {
+        const { welded, uncut: _uncut, ...about } = piece;
+        const { meshes } = await new Promise<Thinned>((resolve) => {
+          worker.onmessage = ({ data }: MessageEvent<Thinned>) => resolve(data);
+          worker.postMessage({ welded, errors: errorsFor(piece!) } satisfies ThinJob, Object.values(welded).map((a) => a.buffer));
+        });
+        internals.push({ ...about, early: false, coarse: meshes[0], fine: meshes[1] ?? null });
+      }
+    }));
+  };
+  try {
+    await Promise.race([work(), failed.promise]);
+  } finally {
+    workers.forEach((w) => w.terminate());
+  }
+  keep(folder, 'internals', internals);
+  return internals;
 }
 
 function build(module: Promise<WebAssembly.Module>, listener: Listener, closed: () => void, sketched?: (sketches: readonly Sketched[]) => void): Promise<void> {

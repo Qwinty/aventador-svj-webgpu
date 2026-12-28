@@ -4,7 +4,7 @@ import type { BuiltScene } from './geometry/store';
 import type { PageRenderer } from './gpu';
 
 type Source = Pick<BuiltScene, 'inside'>;
-type Target = Pick<PageRenderer, 'extend'>;
+type Target = Pick<PageRenderer, 'extend' | 'bringInside'>;
 
 export class Inside {
   /** The renderer has it: casings may turn to glass. */
@@ -13,7 +13,7 @@ export class Inside {
   /** How many triangles came with it; null before. */
   triangles: number | null = null;
 
-  /** `source` is null where nobody can look inside. */
+  /** `source` is null where nobody can look inside, or the renderer has its own. */
   constructor(private source: Promise<Source> | null, private readonly renderer: () => Target) {}
 
   /** Resolves when it is on the card. After a failure the next call tries again. */
@@ -25,6 +25,11 @@ export class Inside {
   }
 
   private async bring(to: () => Target): Promise<void> {
+    const renderer = to();
+    if (renderer.bringInside) {
+      this.triangles = await renderer.bringInside();
+      return;
+    }
     const group = await (await this.source)?.inside();
     if (!group) return;
     // The renderer lets go of them.

@@ -55,3 +55,13 @@ test('a new graphics card gets it only if the old one had it or was about to', a
   await restarted;
   expect(inside.ready).toBe(true);
 });
+
+test('a renderer with an inside of its own is not given any, and tells how much it was', async () => {
+  let [fails, asked] = [true, 0];
+  const inside = new Inside(null, () => ({ bringInside: async () => { asked++; if (fails) throw new Error('no'); return 7; } }));
+  await expect(inside.load()).rejects.toThrow('no');
+  expect([inside.ready, inside.triangles]).toEqual([false, null]);
+  fails = false;
+  await Promise.all([inside.load(), inside.load()]);
+  expect([inside.ready, inside.triangles, asked]).toEqual([true, 7, 2]);
+});

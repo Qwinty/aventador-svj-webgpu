@@ -311,7 +311,8 @@ async function main() {
     slowMotion,
     brakes,
     cooling,
-    seesInside: !isSmall,
+    isBig: !isSmall,
+    seesInside: !isSmall || !touched,
     // Of the small car there may be more later.
     get triangles() { return { car: built.triangleCount, inside: inside.triangles }; },
     inside,

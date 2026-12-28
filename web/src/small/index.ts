@@ -17,8 +17,8 @@ import { isCoverOff } from '../pose';
 import { HIGH_QUALITY } from '../picture/levels';
 import { inCabin } from '../picture/place';
 import type { Way } from '../ui/way';
-import { comesAs, CORNER_BUFFERS, Pieces, type Car, type CarMesh, type Poses, type Step, type What } from './car';
-import { buildSmallCar, type Arrived } from './geometry';
+import { comesAs, CORNER_BUFFERS, Pieces, type Car, type CarMesh, type Insides, type Opened, type Poses, type Range, type Step, type What } from './car';
+import { buildInternals, buildSmallCar, type Arrived } from './geometry';
 import { isMechanics, SKINS } from './mechanics';
 import { smallCode } from './shader';
 import { PAST_BYTES, Steady } from './steady';
@@ -85,7 +85,9 @@ type Pass = readonly [GPUComputePipeline, GPUBindGroup];
 interface Mixed { groups: number; bound: GPUBindGroup }
 /** `shut`: what the closed car shows; `extra`: what only open doors show besides; `all`: both; `bare`: also what shows only
  * without the body. */
-type Draw = readonly [pipeline: GPURenderPipeline, what: What, which: 'shut' | 'extra' | 'all' | 'bare'];
+type Draw = readonly [pipeline: GPURenderPipeline, what: What | 'casings', which: 'shut' | 'extra' | 'all' | 'bare'];
+/** What can be drawn of the car. */
+type Drawable = Pick<CarMesh, 'corners' | 'indices'> & { parts: Partial<Record<What | 'casings', Range>> };
 
 /** The car closed and wide open, for `createSmall`. `state`: of `SharedState`, as it is when the page starts. */
 export function restAndOpen(solve: (state: Uint32Array) => Float32Array<ArrayBuffer>, state: Uint32Array<ArrayBuffer>): Poses {
@@ -303,7 +305,7 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
   let quality = HIGH_QUALITY;
   /** What stays from frame to frame: two pictures that take turns, the last one and the next, and the sum of all frames at rest. */
   type Kept = { pictures: { view: GPUTextureView; follow: GPUBindGroup; stretch: GPUBindGroup; settled: GPUBindGroup }[]; sum: GPUTextureView; addUp: GPUBindGroup };
-  type Targets = { textures: GPUTexture[]; size: [number, number]; below: View; above: View; cabin: View; image: GPUTextureView; behind: GPUTextureView; small: GPUTextureView; kinds: GPUTextureView; group(p: GPURenderPipeline): GPUBindGroup; glow: { size: [number, number]; steps: Pass[]; lamps: { drawn: GPUTextureView; depth: GPUTextureView; resolved: GPUTextureView; group: GPUBindGroup } }; soft: { size: [number, number]; group: GPUBindGroup }; stretch: GPUBindGroup; kept: Kept | null };
+  type Targets = { textures: GPUTexture[]; size: [number, number]; below: View; above: View; cabin: View; image: GPUTextureView; behind: GPUTextureView; small: GPUTextureView; kinds: GPUTextureView; group(p: GPURenderPipeline): GPUBindGroup; /** Depth of the nearest casing, once somebody looks inside. */ glass?: { depth: GPUTextureView; group: GPUBindGroup }; glow: { size: [number, number]; steps: Pass[]; lamps: { drawn: GPUTextureView; depth: GPUTextureView; resolved: GPUTextureView; group: GPUBindGroup } }; soft: { size: [number, number]; group: GPUBindGroup }; stretch: GPUBindGroup; kept: Kept | null };
   let targets: Targets | undefined;
   /** Smaller ones, there only while the body is on its way (`quality.leaving`), when a pixel costs half as much again. */
   let onItsWay: Targets | undefined;
@@ -449,9 +451,50 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
   /** Other lamps in the hall: their light is worked out anew. While pieces still come, the next of them brings it. */
   const relight = async () => {
     relighting = true;
-    await grown;
-    while (bakedFor !== askedFor) await arrive(shown, 2);
+    await alone(async () => {
+      while (bakedFor !== askedFor) await arrive(shown, 2);
+      if (internals) await openUp();
+    });
     relighting = false;
+  };
+  /** What is made of the finished car, one after the other: each reads what the last one has left. */
+  let working: Promise<unknown> | undefined;
+  const alone = (work: () => Promise<void>): Promise<void> => {
+    const own = (working ?? grown).then(work);
+    working = own.catch(() => {});
+    return own;
+  };
+  /** Of the engine and what else has casings; null until somebody looks inside. */
+  let internals: Arrived[] | null = null;
+  let insides: (Insides & { mixing: { groups: number; bound: GPUBindGroup }[] }) | null = null;
+  /** How far the casings had turned to glass when the light in them was last mixed. */
+  let insideFor = -1;
+  const insidesBuffer = gpu.buffer('opened, for the casings', 32, UNIFORM);
+  const openUp = async () => {
+    const next = await pieces.insides(car!, shown, internals!, poses, () => new Promise(requestAnimationFrame));
+    const mixed = ({ corners, lights }: Opened) => ({ groups: Math.ceil(lights.changing.size / 4 / 64), bound: bind(mixLight, 1, { 13: corners[0], 14: lights.shut, 15: lights.open, 16: corners[2], 17: insidesBuffer, 19: lights.changing, 20: noBare }) });
+    if (insides) pieces.release(insides);
+    insides = { ...next, mixing: [mixed(next.above), mixed(next.below)] };
+    insideFor = -1;
+    renewed = true;
+  };
+  /** The nearest casing, then its glass. Compiled when somebody asks to look inside. */
+  let glass: { nearest: GPURenderPipeline; shown: GPURenderPipeline } | null = null;
+  const bringInside = async (): Promise<number> => {
+    const corners = CORNER_BUFFERS.slice(0, 2);
+    const depthStencil = (depthCompare: GPUCompareFunction, depthWriteEnabled: boolean) => ({ depthStencil: { format: DEPTH, depthWriteEnabled, depthCompare }, primitive: { cullMode: 'back' as const } });
+    const light: GPUBlendComponent = { operation: 'add', srcFactor: 'one', dstFactor: 'one-minus-src' };
+    const [nearest, shownGlass, own] = await Promise.all([
+      make('casing_vertex', '', [], 0, { ...depthStencil('greater', true), label: 'nearest casing', fragment: undefined }, corners),
+      make('casing_vertex', 'casing_surface', [], 0, { ...depthStencil('equal', false), fragment: { module, entryPoint: 'casing_surface', constants: { PIXELS: PAINT }, targets: [{ format: COLOR, blend: { color: light, alpha: ADD } }] } }, corners),
+      buildInternals(wasm, bytes), prepared,
+    ]);
+    glass = { nearest, shown: shownGlass };
+    internals = own;
+    // Behind casings that are still closed nobody sees them come.
+    for (const { part } of own) came.set(part, -FADE_S);
+    await alone(openUp);
+    return own.reduce((n, { fine, coarse }) => n + ((fine ?? coarse)?.indices.length ?? 0) / 3, 0);
   };
   /** Goes on for as long as pieces come: each time with all that are there by then. */
   const grow = async (first: () => void) => {
@@ -477,8 +520,8 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
     }
   };
   const first = Promise.withResolvers<void>();
-  const grown = grow(first.resolve);
-  built.catch(first.reject);
+  // Also ends when a worker breaks after the first picture: `grow` alone would wait for its pieces for ever, and See inside with it.
+  const grown = Promise.all([grow(first.resolve), built]).then(() => {});
   grown.catch(first.reject);
   await (early ? first.promise : Promise.all([first.promise, shaders]));
   isHandedOver = true;
@@ -510,6 +553,29 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
     stretch(pass, picture, 1);
     then?.(pass);
     pass.end();
+  };
+  /** Lays the casings over the picture as glass. */
+  const layGlass = (encoder: GPUCommandEncoder, { corners, indices, parts }: Opened) => {
+    const { small, size, above, textures } = drawn!;
+    if (!drawn!.glass) {
+      const texture = gpu.texture('nearest casing', ...size, DEPTH, GPUTextureUsage.RENDER_ATTACHMENT);
+      textures.push(texture);
+      drawn!.glass = { depth: texture.createView(), group: bind(glass!.shown, 1, { 2: above.depth }) };
+    }
+    const { depth: view, group } = drawn!.glass;
+    const lay = (pipeline: GPURenderPipeline, colorAttachments: GPURenderPassColorAttachment[], ops: Pick<GPURenderPassDepthStencilAttachment, 'depthLoadOp' | 'depthStoreOp'>) => {
+      const pass = encoder.beginRenderPass({ ...timer.pass(pipeline === glass!.shown ? 'glass casings' : 'nearest casing'), colorAttachments, depthStencilAttachment: { view, depthClearValue: 0, ...ops } });
+      if (!scenes.has(pipeline)) scenes.set(pipeline, [bind(pipeline, 0, { 0: frameBuffer, 6: pose })]);
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, scenes.get(pipeline)![0]);
+      if (pipeline === glass!.shown) pass.setBindGroup(1, group);
+      for (const b of [0, 1]) pass.setVertexBuffer(b, corners[b]);
+      pass.setIndexBuffer(indices, 'uint32');
+      pass.drawIndexed(parts.casings.all, 1, parts.casings.first);
+      pass.end();
+    };
+    lay(glass!.nearest, [], { depthLoadOp: 'clear', depthStoreOp: 'store' });
+    lay(glass!.shown, [{ view: small, loadOp: 'load', storeOp: 'store' }], { depthLoadOp: 'load', depthStoreOp: 'discard' });
   };
   /** Shades the surfaces drawn last. */
   const shade = (encoder: GPUCommandEncoder) => {
@@ -594,11 +660,18 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
   let mirroredAt: number | null = null;
   /** What the last frame showed. */
   let [drawnCar, drawnScreens]: [Car | null, Screens | null] = [null, null];
+  /** It showed what is in the casings, and a finger reaches through them. */
+  let drawnInside = false;
   const draw = (input: FrameInput) => {
     if (!targets || !car) return;
     const gone = input.presence ? input.view.body!.gone : 0;
     /** The body is on its way: what is drawn when, by which pipelines. Until those are there it leaves at once. */
     const half = gone > 0 && gone < 1 ? leaving : null;
+    /** The mechanics with what is in them, as soon as the casings begin to turn to glass, and how far they have. */
+    const inside = gone === 1 ? input.view.body!.inside : 0;
+    const opened = inside > 0 ? insides : null;
+    drawnInside = opened !== null && inside >= 0.5;
+    const fading = opened && inside < 1 ? leaving : null;
     if (half && quality.leaving) onItsWay ??= targetsAt(quality.scale * quality.leaving);
     else if (onItsWay) {
       over = { from: onItsWay, since: input.timeS, camera: JSON.stringify(input.camera) };
@@ -648,9 +721,9 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
     const baring = bare !== lastBare || (bare > 0 && lightFor.length === 0);
     const { kept } = drawn;
     // A body that is half there lets a pattern of samples through, which has to stand still.
-    const alone = half !== null || !kept;
+    const isAlone = half !== null || fading !== null || !kept;
     shift = [0, 0];
-    if (alone) steady.forget();
+    if (isAlone) steady.forget();
     else {
       looks.set(words);
       looks[TIME_AT] = 0;
@@ -700,6 +773,19 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
       owed.doors = turns === 1 ? 0 : Math.max(0, owed.doors - 1);
       owed.stays = turns === 1 ? 0 : Math.max(0, owed.stays - 1);
     }
+    if (opened && insideFor !== inside) {
+      insideFor = inside;
+      // Everywhere by the same share: nothing opens here but the casings.
+      queue.writeBuffer(insidesBuffer, 0, new Float32Array([inside, inside, inside, inside, 0, 0, 0, 0]));
+      queue.writeBuffer(insidesBuffer, 24, new Uint32Array([0, 1]));
+      const pass = encoder.beginComputePass(timer.pass('light behind the casings'));
+      pass.setPipeline(mixLight);
+      for (const { groups, bound } of insides!.mixing) {
+        pass.setBindGroup(1, bound);
+        pass.dispatchWorkgroups(groups);
+      }
+      pass.end();
+    }
     if (key !== tablesFor || input.view.repaint) {
       const pass = encoder.beginComputePass();
       if (key !== tablesFor) {
@@ -716,12 +802,12 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
       pass.end();
     }
     const clear = { loadOp: 'clear', storeOp: 'store' } as const;
-    const surfaces = (label: string, v: View, mesh: CarMesh, draws: readonly Draw[], withFloor = false) => {
+    const surfaces = (label: string, v: View, mesh: Drawable, draws: readonly Draw[], withFloor = false) => {
       const pass = encoder.beginRenderPass({ ...timer.pass(label), colorAttachments: [{ view: v.surfaces, ...clear }, { view: v.lits, ...clear }], depthStencilAttachment: { view: v.depth, depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 0 } });
       mesh.corners.forEach((b, i) => pass.setVertexBuffer(i, b));
       pass.setIndexBuffer(mesh.indices, 'uint32');
       for (const [pipeline, what, which] of draws) {
-        const { first, shut, all, bare } = mesh.parts[what];
+        const { first, shut, all, bare } = mesh.parts[what]!;
         const count = { shut, extra: all - shut, all, bare }[which];
         if (count === 0) continue;
         pass.setPipeline(pipeline);
@@ -743,12 +829,14 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
       for (const second of [0, 1]) pass.draw(3, 1, 0, second);
       pass.end();
     };
-    if (half) queue.writeBuffer(presence, 0, new Float32Array([...input.presence!.parts, 1e3, 1]));
+    if (half || fading) queue.writeBuffer(presence, 0, new Float32Array([...input.presence!.parts, 1e3, 1]));
+    const openedBy = (stays: GPURenderPipeline, casings: GPURenderPipeline | undefined): Draw[] => [[stays, 'stays', 'all'], ...(casings ? [[casings, 'casings', 'all']] as const : [])];
     const parting = (stays: GPURenderPipeline, body: GPURenderPipeline, cabin: GPURenderPipeline | null): Draw[] =>
       half ? [[body, 'stays', 'bare'], [body, 'outside', 'all'], ...(cabin ? [[cabin, 'inside', 'all']] as const : []), [body, 'panes', 'all'], [body, 'lamps', 'all']] : [[stays, 'stays', 'bare']];
     if (quality.mirror && mirrored) {
       const { car: shown, lamps, shade } = mirrored;
-      surfaces('floor triangles', below, car.below, gone > 0 ? parting(shown, half?.below ?? shown, null) : [[shown, 'stays', bay], [shown, 'outside', extra], [shown, 'panes', extra], [lamps, 'lamps', extra]]);
+      if (opened) surfaces('floor triangles', below, opened.below, openedBy(shown, fading?.below));
+      else surfaces('floor triangles', below, car.below, gone > 0 ? parting(shown, half?.below ?? shown, null) : [[shown, 'stays', bay], [shown, 'outside', extra], [shown, 'panes', extra], [lamps, 'lamps', extra]]);
       cover('floor shading', image, shade);
       const pass = encoder.beginComputePass(timer.pass('floor soft'));
       pass.setPipeline(soften);
@@ -759,7 +847,8 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
       encoder.beginRenderPass({ colorAttachments: [{ view: image, ...clear }] }).end();
     }
     const inner: Draw[] = within ? [[within.car, 'outside', 'extra'], [within.car, 'inside', 'all']] : [];
-    surfaces('car triangles', above, car.above, gone > 0 ? parting(carAbove, half?.above ?? carAbove, half?.inside ?? null) : [[carAbove, 'stays', bay], [carAbove, 'outside', 'shut'], ...(extra === 'all' ? inner : []), ...(seated ? [] : [[carAbove, 'panes', extra]] as const), [lampsAbove, 'lamps', extra]], true);
+    if (opened) surfaces('car triangles', above, opened.above, openedBy(carAbove, fading?.above), true);
+    else surfaces('car triangles', above, car.above, gone > 0 ? parting(carAbove, half?.above ?? carAbove, half?.inside ?? null) : [[carAbove, 'stays', bay], [carAbove, 'outside', 'shut'], ...(extra === 'all' ? inner : []), ...(seated ? [] : [[carAbove, 'panes', extra]] as const), [lampsAbove, 'lamps', extra]], true);
     if (within && car.above.parts.cabin.shut > 0 && !seated && gone === 0) {
       surfaces('cabin triangles', cabin, car.above, [[carAbove, 'cabin', 'shut']]);
       cover('cabin shading', behind, within.shade);
@@ -789,8 +878,9 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
       keepLast(encoder);
     }
     shade(encoder);
+    if (opened) layGlass(encoder, opened.above);
     if (isWinter) winter!.clear(encoder, timer);
-    if (alone || !kept) {
+    if (isAlone || !kept) {
       const { stretch: small } = drawn;
       latest = drawn.small;
       finish = (to, target, then) => stretched(to, target, small, then);
@@ -837,10 +927,11 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: under.createView(), loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: underDepth.createView(), depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 0 } });
     pass.setPipeline(picking);
     pickGroups.forEach((g, i) => pass.setBindGroup(i, g));
-    pass.setVertexBuffer(0, car.above.corners[0]);
-    pass.setIndexBuffer(car.above.indices, 'uint32');
+    const shownCar: Drawable = drawnInside && !bodyThere ? insides!.above : car.above;
+    pass.setVertexBuffer(0, shownCar.corners[0]);
+    pass.setIndexBuffer(shownCar.indices, 'uint32');
     for (const what of bodyThere ? [...(inCabin(eye) ? [] : ['panes'] as const), 'stays', 'outside', 'lamps', 'inside'] as const : ['stays'] as const) {
-      const { first, all, bare } = car.above.parts[what];
+      const { first, all, bare } = shownCar.parts[what]!;
       const count = bodyThere ? all : bare;
       if (count > 0) pass.drawIndexed(count, 1, first);
     }
@@ -910,6 +1001,7 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
       renewed = true;
     }).catch((error: unknown) => { winterComes = undefined; throw error; }),
     live: true,
+    bringInside,
     improve() {},
     improving: false,
     get baking() { return bakedFor !== askedFor; },

@@ -8,20 +8,21 @@ import { GLASS_MATERIALS } from '../gpu/prepare';
 import type { Arrived, Sketched } from './geometry';
 import { MECHANICS, SKINS, type Mechanics } from './mechanics';
 import { TO_CHECK, turnOutward } from './outward';
-import { readCar, writeCar } from './store';
+import { readCar, writeCar, type SmallFile } from './store';
 import { divided, thin, thinningReady, unthinned, weld, type SmallMesh, type Welded } from './thin';
 import { sharpTread } from './tread';
 
-export type SmallGroup = 'wheels' | 'brakes' | 'body' | 'cockpit' | Mechanics;
+/** `internals`: only for who looks inside. */
+export type SmallGroup = 'wheels' | 'brakes' | 'body' | 'cockpit' | 'internals' | Mechanics;
 /** `on`: only these stages of the body, on what is there already. */
-export interface BuildJob { module: WebAssembly.Module; build: SmallGroup | 'mechanics' | 'sketch'; on?: { mesh: Mesh; stages: readonly number[] } }
+export interface BuildJob { module: WebAssembly.Module; build: SmallGroup | 'mechanics' | 'filters' | 'sketch'; on?: { mesh: Mesh; stages: readonly number[] } }
 /** `errors` in metres, and `longest`, what no edge may exceed; the answer has a mesh for each error, and `welded` back. */
 export interface ThinJob { welded: Welded; errors: number[]; longest?: number }
 
-/** Asks for the car an earlier visit has kept; the answer is null when there is none. */
-export interface KeptJob { kept: FileSystemDirectoryHandle }
+/** Asks for what an earlier visit has kept in this file; the answer is null when there is none. */
+export interface KeptJob { kept: FileSystemDirectoryHandle; file: SmallFile }
 /** Keeps it for the next one. It comes in handfuls: to copy all of it at once stopped the page for a tenth of a second. */
-export interface KeepJob { keep: FileSystemDirectoryHandle; car: Arrived[]; isLast: boolean }
+export interface KeepJob { keep: FileSystemDirectoryHandle; file: SmallFile; car: Arrived[]; isLast: boolean }
 
 /** Thinned apart from the rest of a part, because each stands less error than that. */
 const KINDS = ['solid', 'glass', 'letters'] as const;
@@ -104,7 +105,7 @@ function send(group: Piece['group'], { vertices, indices }: Mesh, stage = '', to
   for (const [key, { list }] of lists) {
     const part = Math.floor(key / KEYS);
     const kind = key % KEYS;
-    if (XRAY_ROLE[part] === XRAY_ONLY || (to === 'skins' && !SKINS.has(part))) continue;
+    if ((XRAY_ROLE[part] === XRAY_ONLY) !== (group === 'internals') || (to === 'skins' && !SKINS.has(part))) continue;
     const sharp = group === 'wheels' ? sharpTread(vertices, list) : { vertices, triangles: list };
     const welded = weld(sharp.vertices, sharp.triangles);
     if (group === 'engine_bay' && TO_CHECK.has(part)) turnOutward(welded);
@@ -133,6 +134,13 @@ async function build({ module, build: name, on }: BuildJob): Promise<void> {
   const wasm = await start(module);
   if (name === 'mechanics') {
     for (const group of MECHANICS) send(group, readMesh(wasm, wasm.svj_group_mesh(BuildGroup[group])));
+    self.postMessage('done' satisfies Built);
+    self.close();
+    return;
+  }
+  if (name === 'filters') {
+    // They are built with the boxes they lie in.
+    send('internals', readMesh(wasm, wasm.svj_group_mesh(BuildGroup.engine_bay)), name);
     self.postMessage('done' satisfies Built);
     self.close();
     return;
@@ -190,7 +198,7 @@ self.onunhandledrejection = (e) => reportError(e.reason);
 self.onmessage = async ({ data: job }: MessageEvent<BuildJob | ThinJob | KeptJob | KeepJob>) => {
   if ('build' in job) return build(job);
   if ('kept' in job) {
-    const car = await readCar(job.kept);
+    const car = await readCar(job.kept, job.file);
     // All of it lies in one piece of memory.
     const buffers = new Set(car?.flatMap(({ fine, coarse }) => [fine, coarse].flatMap((m) => (m ? buffersOf(m) : []))));
     self.postMessage(car, { transfer: [...buffers] });
@@ -199,7 +207,7 @@ self.onmessage = async ({ data: job }: MessageEvent<BuildJob | ThinJob | KeptJob
   if ('keep' in job) {
     toKeep.push(...job.car);
     if (!job.isLast) return;
-    await writeCar(job.keep, toKeep);
+    await writeCar(job.keep, job.file, toKeep);
     self.postMessage('done');
     return;
   }

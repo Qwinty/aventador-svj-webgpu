@@ -126,7 +126,7 @@ export function bindKeys(controls: Controls): void {
     if (onControl && (e.code === 'Space' || e.code === 'Enter')) return;
     if (focused instanceof HTMLInputElement && e.code.startsWith('Arrow')) return;
     const key = byCode.get(e.code);
-    if (!key || (key.bigOnly && !controls.app.seesInside)) return;
+    if (!key || (key.bigOnly && !controls.app.isBig)) return;
     e.preventDefault();
     // A key still down after the window lost and regained focus repeats: that is not a new press.
     if (e.repeat || held.has(e.code)) return;

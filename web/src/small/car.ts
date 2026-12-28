@@ -1,8 +1,8 @@
 // The car on the graphics card of the small renderer: all pieces that are there in one mesh, with their light.
 import type { GeometryRange, Vec3, ViewSettings } from '../contracts';
 import { BAKED_BYTES, Baker, type CornerLayout } from '../gpu/baked';
-import { COMES, LEAVES } from '../departure';
-import { MaterialId, PartId } from '../generated/abi';
+import { CASING, COMES, LEAVES } from '../departure';
+import { MaterialId, PartId, XRAY_ROLE } from '../generated/abi';
 import type { Gpu } from '../gpu/device';
 import { GLASS_MATERIALS } from '../gpu/prepare';
 import type { Arrived, Sketched } from './geometry';
@@ -61,6 +61,14 @@ export interface CarMesh {
 }
 /** The corners lie in this order: what stays without the body, the body, the whole cabin, the one behind the panes. */
 const RUNS = ['stays', 'outside', 'inside', 'cabin'] as const;
+/** The mechanics once somebody has looked inside, with what is in them: drawn instead of what stays of the car. */
+export interface Opened extends Pick<CarMesh, 'corners' | 'indices'> {
+  /** Between the light behind closed casings and the one behind glass, for the corners in `changing`. */
+  lights: { shut: GPUBuffer; open: GPUBuffer; changing: GPUBuffer };
+  /** The casings, which turn to glass, come last. */
+  parts: Record<'stays' | 'casings', Range>;
+}
+export interface Insides { above: Opened; below: Opened }
 const runOf = ({ group, part }: Pick<Arrived, 'group' | 'part'>): number => {
   if (group === 'inside' || group === 'cockpit') return group === 'inside' ? 2 : 3;
   // The exhaust tips are built with the body and stay with the engine.
@@ -76,6 +84,15 @@ function renamed(mesh: SmallMesh, part: number): SmallMesh {
   for (let i = 3; i < places.length; i += 4) places[i] = kindOf(materialOf(places[i]), part);
   return { ...mesh, places };
 }
+
+/** What stays without the body, the mechanics apart, at the end; before them the tail lamps, if they stay. */
+function staysOf(all: readonly Arrived[]): [others: Arrived[], mechanics: Arrived[]] {
+  const stays = all.filter((p) => runOf(p) === 0);
+  const isTail = (p: Arrived) => p.part === PartId.TailLamps;
+  const others = stays.filter((p) => !isMechanics(p.group));
+  return [[...others.filter((p) => !isTail(p)), ...others.filter(isTail)], stays.filter((p) => isMechanics(p.group))];
+}
+const isCasing = (part: number) => XRAY_ROLE[part] === CASING;
 
 /** Work on the page that is cut into steps, or it would stand still for up to 0.1 s: see `through`. */
 type Steps<T> = Generator<void, T>;
@@ -200,6 +217,35 @@ export function* parting({ places, indices }: Pick<SmallMesh, 'places' | 'indice
   return { indices: sorted, parts: { stays: range(0), outside: range(1), panes: range(2), lamps: range(3), cabin: range(4), inside: range(5) } };
 }
 
+/** Sorts the triangles of `Opened`, the casings to the end. `shut`, `open`: whether one shows with closed casings, and with those of glass. */
+export function* openedUp({ places, indices }: Pick<SmallMesh, 'places' | 'indices'>, shut: (first: number) => boolean, open: (first: number) => boolean): Steps<Pick<Opened, 'parts'> & { indices: Uint32Array<ArrayBuffer> }> {
+  const sorted = new Uint32Array(indices.length);
+  let [stays, casings] = [0, 0];
+  for (let i = 0; i < indices.length; i += 3) {
+    if (i % (3 * TRIANGLES) === 0) yield;
+    const triangle = indices.subarray(i, i + 3);
+    if (isCasing(partOf(places[triangle[0] * 4 + 3]))) {
+      if (!shut(i)) continue;
+      // From behind, until it is known how many there are.
+      casings += 3;
+      sorted.set(triangle, sorted.length - casings);
+    } else if (shut(i) || open(i)) {
+      sorted.set(triangle, stays);
+      stays += 3;
+    }
+  }
+  sorted.copyWithin(stays, sorted.length - casings);
+  const range = (first: number, count: number): Range => ({ first, shut: count, all: count, bare: count });
+  return { indices: sorted.slice(0, stays + casings), parts: { stays: range(0, stays), casings: range(stays, casings) } };
+}
+/** A casing of glass is not there for the light, but on its way to that it keeps the light it had. */
+export function* keepCasings(places: Uint16Array, light: Uint32Array, shut: Uint32Array): Steps<void> {
+  for (let i = 0; i < light.length / 3; i++) {
+    if (i % CORNERS === 0) yield;
+    if (isCasing(partOf(places[i * 4 + 3]))) light.set(shut.subarray(i * 3, i * 3 + 3), i * 3);
+  }
+}
+
 function* copying(from: Uint32Array): Steps<Uint32Array<ArrayBuffer>> {
   const to = new Uint32Array(from.length);
   for (let at = 0; at < from.length; at += WORDS) {
@@ -313,11 +359,9 @@ export class Pieces {
         const name = comesAs(piece);
         return mesh && !finished && name !== piece.part ? renamed(mesh, name) : mesh;
       };
-      const run = (k: number, which: (p: Arrived) => boolean = () => true) => all.filter((p) => runOf(p) === k && which(p)).map(named).filter((m) => m !== null);
-      // The mechanics at the end of what stays.
-      const isTail = (p: Arrived) => p.part === PartId.TailLamps;
-      const others = [...run(0, (p) => !isMechanics(p.group) && !isTail(p)), ...run(0, isTail)];
-      const groups = [[...others, ...run(0, (p) => isMechanics(p.group))], ...RUNS.slice(1).map((_, k) => run(k + 1))];
+      const meshesOf = (some: readonly Arrived[]) => some.map(named).filter((m) => m !== null);
+      const [others, mechanics] = staysOf(all).map(meshesOf);
+      const groups = [[...others, ...mechanics], ...RUNS.slice(1).map((_, k) => meshesOf(all.filter((p) => runOf(p) === k + 1)))];
       const count = (meshes: readonly SmallMesh[], of: 'normals' | 'indices') => meshes.reduce((n, m) => n + m[of].length, 0);
       const runs = groups.map((meshes) => count(meshes, 'normals'));
       await quiet();
@@ -374,6 +418,48 @@ export class Pieces {
     };
   }
 
+  /** `car` for somebody who looks inside, `all` as it was made of; the light of its closed mechanics is there already. */
+  async insides(car: Car, all: readonly Arrived[], internals: readonly Arrived[], poses: Poses, pause: () => Promise<unknown>): Promise<Insides> {
+    const { gpu } = this;
+    const { queue } = gpu.device;
+    const baker = await this.bakers!.bare!;
+    const { STORAGE, VERTEX, INDEX, COPY_SRC, COPY_DST } = GPUBufferUsage;
+    const glass = (from: Float32Array<ArrayBuffer>) => {
+      const pose = from.slice();
+      XRAY_ROLE.forEach((_, part) => { if (isCasing(part)) pose.fill(0, part * 16, part * 16 + 16); });
+      return pose;
+    };
+    const opened = async (label: string, closed: CarMesh, meshOf: (piece: Arrived) => SmallMesh | null): Promise<Opened> => {
+      const mesh = await through(join([...staysOf(all).flat(), ...internals].map(meshOf).filter((m) => m !== null)), pause);
+      const corners = mesh.normals.length;
+      const filled = (name: string, usage: number, data: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>) => through(filling(queue, gpu.buffer(`${label} ${name}`, data.byteLength, usage), data), pause);
+      const places = await filled('places', STORAGE | VERTEX, mesh.places);
+      const normals = await filled('normals', STORAGE | VERTEX, mesh.normals);
+      const everything = await filled('all indices', INDEX, mesh.indices);
+      const out = gpu.buffer(`${label} light, open`, corners * BAKED_BYTES, STORAGE | COPY_SRC | COPY_DST);
+      const light = async (pose: Float32Array<ArrayBuffer>) => {
+        await baker.bake({ buffers: [places, normals], corners, indices: everything, indexCount: mesh.indices.length, pose, out, pause });
+        return this.read(out, pause);
+      };
+      const open = await light(glass(poses.bare));
+      await through(takeTunnel(mesh.places, open, await light(glass(poses.tubless))), pause);
+      gpu.release(everything);
+      // What is in the casings is dark as long as they are closed.
+      const shut = new Uint32Array(corners * 3);
+      shut.set(await this.read(closed.lights!.bare!, pause));
+      await through(keepCasings(mesh.places, open, shut), pause);
+      await through(filling(queue, out, open), pause);
+      const { indices, parts } = await through(openedUp(mesh, visible(mesh, shut), visible(mesh, open)), pause);
+      const changing = await through(differing(shut, open), pause);
+      return {
+        corners: [places, normals, await filled('light now', STORAGE | VERTEX | COPY_SRC | COPY_DST, shut)],
+        lights: { shut: await filled('light, shut', STORAGE, shut), open: out, changing: gpu.buffer(`${label} corners that change`, Math.max(4, changing.byteLength), STORAGE, changing) },
+        indices: await filled('indices', INDEX, indices), parts,
+      };
+    };
+    return { above: await opened('inside', car.above, (p) => p.fine ?? p.coarse), below: await opened('inside, below', car.below, (p) => p.coarse) };
+  }
+
   private async read(from: GPUBuffer, rest?: () => Promise<unknown>): Promise<Uint32Array<ArrayBuffer>> {
     const { device } = this.gpu;
     const staging = device.createBuffer({ size: from.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
@@ -386,7 +472,7 @@ export class Pieces {
     return words;
   }
 
-  release({ above, below }: Car): void {
+  release({ above, below }: Car | Insides): void {
     for (const m of [above, below]) this.gpu.release(...m.corners, ...Object.values(m.lights ?? {}).filter((b) => b !== null), m.indices);
   }
 }

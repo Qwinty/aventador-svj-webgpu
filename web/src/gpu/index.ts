@@ -52,6 +52,8 @@ export interface PageRenderer extends Renderer {
   settle?(): void;
   /** Takes a build group that came later, over some frames; the picture stays the same. Missing where casings do not turn to glass. */
   extend?(group: GroupUpload): Promise<void>;
+  /** The small renderer builds that by itself; resolves with the number of triangles. */
+  bringInside?(): Promise<number>;
   /** Gets ready what `view.winter` shows, which is not there before this resolves. */
   prepareWinter(progress?: (share: number) => void): Promise<void>;
   /** Only the snow of winter moves, over a finished picture: some 30 of them a second are enough. */

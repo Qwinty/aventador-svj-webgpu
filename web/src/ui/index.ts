@@ -129,7 +129,7 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
     },
     inspect: {
       tab: 'Inspect',
-      body: [pairs(inspect.node, mechanics.node, inside.node, slow.node, tub.node, ...(app.seesInside ? [airflow.node] : [])), titled('Show', units), facts],
+      body: [pairs(inspect.node, mechanics.node, inside.node, slow.node, tub.node, ...(app.isBig ? [airflow.node] : [])), titled('Show', units), facts],
       sync() {
         inspect.set(app.inspect);
         mechanics.set(controls.bodyOff);
@@ -170,7 +170,7 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
       body: [
         ...KEYS.flatMap(({ title, keys }) => [
           h('h3', {}, title),
-          h('dl', { class: 'keys' }, ...keys.filter((k) => k.shown && (app.seesInside || !k.bigOnly)).flatMap((k) => [
+          h('dl', { class: 'keys' }, ...keys.filter((k) => k.shown && (app.isBig || !k.bigOnly)).flatMap((k) => [
             h('dt', {}, k.shown!), h('dd', {}, k.codes.includes(SEE_INSIDE) && !app.seesInside ? `${k.does!}: ${NOT_HERE}` : k.does!)])),
         ]),
         h('p', { class: 'note' }, 'Click a door, a lid or the wing to open it, and again to close it. In the seat, point at it and its button appears.'),

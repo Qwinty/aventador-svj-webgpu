@@ -89,6 +89,6 @@ export function createPicturePanel(app: App, picture: Picture): { body: Node[]; 
     readOut();
   });
 
-  const light = picture.tables.isLight ? [h('p', { class: 'note' }, 'This is the light version for your graphics card. Medium and higher add ray tracing, airflow and See inside, but run slowly here.')] : [];
+  const light = picture.tables.isLight ? [h('p', { class: 'note' }, 'This is the light version for your graphics card. Medium and higher add ray tracing and airflow, but run slowly here.')] : [];
   return { body: [levels.node, h('p', { class: 'note state' }, chosen, rate), ...light, showFps.node, more, advanced], sync };
 }

@@ -5,7 +5,8 @@ import type { SmallMesh } from './thin';
 
 /** Of `openCache`: a place of its own, or each renderer would throw away what the other has kept. */
 export const SMALL_FOLDER = 'small geometry';
-const FILE = 'car';
+/** The car, and what shows only when one looks inside. */
+export type SmallFile = 'car' | 'internals';
 type About = Omit<Arrived, 'fine' | 'coarse'> & { has: [fine: boolean, coarse: boolean] };
 
 /** What the file says about the pieces, and all their arrays in words. */
@@ -46,12 +47,12 @@ export function handfuls(car: readonly Arrived[], most = HANDFUL_BYTES): Arrived
   return all;
 }
 
-export async function readCar(folder: FileSystemDirectoryHandle): Promise<Arrived[] | null> {
-  const file = await readArrays<About[]>(folder, FILE);
+export async function readCar(folder: FileSystemDirectoryHandle, name: SmallFile): Promise<Arrived[] | null> {
+  const file = await readArrays<About[]>(folder, name);
   return file && unpack(file.info, file.arrays);
 }
 
-export function writeCar(folder: FileSystemDirectoryHandle, pieces: readonly Arrived[]): Promise<void> {
+export function writeCar(folder: FileSystemDirectoryHandle, name: SmallFile, pieces: readonly Arrived[]): Promise<void> {
   const { info, arrays } = pack(pieces);
-  return writeArrays(folder, FILE, info, arrays);
+  return writeArrays(folder, name, info, arrays);
 }

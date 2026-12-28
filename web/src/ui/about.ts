@@ -64,7 +64,7 @@ export function createAbout(app: App, controls: Controls): { body: Node[]; sync(
       const { triangles: count } = app;
       tellCar(`${triangles(count.car)}, computed here`);
       tellInside(count.inside === null ? 'Computed once you turn on See inside' : `${triangles(count.inside)} more`);
-      tellRenderer(rendererWords(app.seesInside, app.picture?.stills === true));
+      tellRenderer(rendererWords(app.isBig, app.picture?.stills === true));
     },
   };
 }
