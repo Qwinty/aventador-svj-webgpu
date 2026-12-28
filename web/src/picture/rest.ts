@@ -28,6 +28,13 @@ export class Rest {
     this.wake();
   }
 
+  /** One turn of the loop and no more, unless there is something to draw: for what changes too slowly to stay awake for. */
+  glance(): void {
+    if (!this.asleep) return;
+    this.asleep = false;
+    this.begin();
+  }
+
   /** Something may have changed. */
   wake(): void {
     if (!this.asleep) return;

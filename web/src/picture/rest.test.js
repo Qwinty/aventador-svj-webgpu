@@ -38,6 +38,23 @@ test('whatever wakes it starts it once, for as long again', () => {
   expect(p.run(60_000)).toBeWithin(LINGERS_MS, LINGERS_MS + 100);
 });
 
+test('a glance is one turn, unless there is something to draw or somebody comes', () => {
+  const p = page();
+  p.rest.glance();
+  expect(p.begun).toBe(0);
+  p.run(60_000);
+  p.rest.glance();
+  expect([p.running, p.begun]).toEqual([true, 1]);
+  expect(p.run(60_000)).toBe(16);
+  p.rest.glance();
+  p.run(16, false);
+  expect(p.run(60_000)).toBeGreaterThan(LINGERS_MS - 1);
+  p.rest.glance();
+  p.rest.stir();
+  expect(p.begun).toBe(3);
+  expect(p.run(60_000)).toBeGreaterThan(LINGERS_MS - 1);
+});
+
 test('who does something has all of the time again; a change of the page itself does not hold it up', () => {
   const p = page();
   p.run(LINGERS_MS - 1000);

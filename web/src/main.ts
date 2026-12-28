@@ -5,7 +5,7 @@
 // with &plain not its better ray trees; ?renderer=small or big instead of the one the device would get;
 // ?prepare=1 only computes and stores the geometry and never touches the GPU.
 import { createAudio } from './audio';
-import { Brakes } from './brakes';
+import { Brakes, WARM_K } from './brakes';
 import { Cooling } from './cooling';
 import { OrbitCamera } from './camera';
 import type { App, FrameInput, RenderMode, ViewSettings } from './contracts';
@@ -60,6 +60,8 @@ const BACK = 'The graphics card stopped for a moment. The car is drawn anew, a s
 const DARK_MS = 1000 / 31;
 /** Nor where only snow moves over a finished picture. */
 const DRIFTS_MS = 1000 / 31;
+/** While the page sleeps, the pedal still shows how the discs cool: by 10 degrees in 10 s at the fastest. */
+const GLANCES_MS = 2000;
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -251,9 +253,11 @@ async function main() {
     d.forEach((v, i) => shared.setControl('listener_forward', v / len, i));
     shared.setControl('xray', view.body?.inside ?? 0);
     const state = shared.refresh();
-    brakes.update(shared, dt);
-    // Captures say themselves how warm the engine is.
-    if (!harness) cooling.update(shared, timeS);
+    // Captures say themselves how warm brakes and engine are.
+    if (!harness) {
+      brakes.update(shared, timeS);
+      cooling.update(shared, timeS);
+    }
     slowMotion.apply(state, dt);
     const turning = wheels.read([...new Float32Array(state.buffer, SnapshotField.wheel_angle.at * 4, SnapshotField.wheel_angle.n)], dt);
     // While a hot engine gets less than the foot asks for, the pedal in the car still stands where the foot is.
@@ -516,6 +520,7 @@ async function main() {
     }
     // While better ray trees are on their way it goes on: they come between two pictures.
     if (!rest.after(now, renderer.rests && complete && !isImproving)) requestAnimationFrame(loop);
+    else if (controlsOf(app).lift.up && brakes.hottest > WARM_K) setTimeout(() => rest.glance(), GLANCES_MS);
   };
   for (const type of STIRRERS) addEventListener(type, () => rest.stir(), { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => {

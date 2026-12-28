@@ -1,4 +1,5 @@
 // The instruments along the bottom edge: start button, drive mode, tachometer, pedals.
+import { WARM_K } from '../brakes';
 import type { App } from '../contracts';
 import { FUEL_CUT_RPM, REDLINE_RPM } from '../generated/abi';
 import { DRIVE_MODES, type Controls } from '../interaction/controls';
@@ -11,8 +12,8 @@ const SCALE_RPM = 9000;
 const READOUT_RPM = 50;
 /** The mouse asks for the bar within this distance of the lower edge. */
 const NEAR_PX = 130;
-/** From here on the brake pedal says how hot the discs are, C, in steps of so many degrees. */
-const [WARM_C, STEP_C] = [100, 10];
+/** The brake pedal says how hot the discs are, C, in steps of so many degrees. */
+const [WARM_C, STEP_C] = [WARM_K - 273, 10];
 
 export function createCluster(app: App, controls: Controls): HTMLElement {
   const startWord = h('span', {});

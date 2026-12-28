@@ -31,8 +31,8 @@ function car({ gear = 0, mode = 2 } = {}) {
     for (let t = 0; t < seconds; t += FRAME) {
       const at60 = Math.round(t * 60) % (60 * lapse);
       if (at60 >= 60) {
-        brakes.update(held, FRAME);
-        cooling.update(held, now += FRAME);
+        brakes.update(held, now += FRAME);
+        cooling.update(held, now);
         if (each(t) === false) return t;
         continue;
       }
@@ -45,8 +45,8 @@ function car({ gear = 0, mode = 2 } = {}) {
       words.set(new Uint32Array(x.memory.buffer, at, snapshotWords).subarray(1), SNAPSHOT_WORD + 1);
       shared.refresh();
       for (const name of MEANT) mean[name] += shared.snapshot(name) / 60;
-      brakes.update(shared, FRAME);
-      cooling.update(shared, now += FRAME);
+      brakes.update(shared, now += FRAME);
+      cooling.update(shared, now);
       if (each(t) === false) return t;
     }
     return Infinity;

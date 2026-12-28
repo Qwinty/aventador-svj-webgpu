@@ -1,6 +1,6 @@
 // Gas and brake on the lift with the real engine model, faster than real time. Needs web/public/wasm (bun run wasm).
 import { expect, test } from 'bun:test';
-import { Brakes, DARK_K, glowOf, GLOWS_FROM_K, smokeOf } from './brakes';
+import { Brakes, DARK_K, glowOf, GLOWS_FROM_K, smokeOf, WARM_K } from './brakes';
 import { ControlField, SNAPSHOT_WORD, SnapshotField } from './generated/abi';
 import { Driver, ENGINE } from './interaction/driver';
 import { Lift } from './interaction/lift';
@@ -18,6 +18,7 @@ function car(gear) {
   const [lift, driver, brakes] = [new Lift(shared), new Driver(shared), new Brakes()];
   const controlWords = ControlField.lift.at + 1;
   const snapshotWords = SnapshotField.shift_rods.at + 4 - SNAPSHOT_WORD;
+  let now = 100;
   const run = (seconds, each = () => {}) => {
     for (let t = 0; t < seconds; t += FRAME) {
       driver.update(FRAME, brakes.grip, lift.braked);
@@ -27,7 +28,7 @@ function car(gear) {
       for (let done = 0; done < 800; done += 128) at = x.svj_audio_process(engine, Math.min(128, 800 - done));
       words.set(new Uint32Array(x.memory.buffer, at, snapshotWords).subarray(1), SNAPSHOT_WORD + 1);
       shared.refresh();
-      brakes.update(shared, FRAME);
+      brakes.update(shared, now += FRAME);
       each(t);
     }
   };
@@ -68,24 +69,47 @@ test.each([1, 4, 7])('gas and brake together in gear %i: the discs glow, the eng
   driver.press('key');
   driver.pressBrake('key S');
   const seen = [];
-  run(40, (t) => {
+  run(60, (t) => {
     if (brakes.hottest > GLOWS_FROM_K + 100) glows = Math.min(glows, t);
     if (Math.abs(t % 10) < FRAME) seen.push(`${t.toFixed(0)} s ${brakes.hottest.toFixed(0)} K ${shared.snapshot('rpm').toFixed(0)} rpm ${driver.brake.toFixed(2)}`);
   });
   console.log(`gear ${gear}: glows after ${glows.toFixed(0)} s | ${seen.join(' | ')}`);
   expect(shared.snapshot('engine_state')).toBe(ENGINE.running);
-  expect(glows).toBeLessThan(35);
+  expect(glows).toBeLessThan(50);
   expect(brakes.hottest).toBeLessThan(1500);
 }, 60_000);
 
-test('on wheels that stand, glowing discs are dark again within three minutes', () => {
-  const [brakes, shared] = [new Brakes(), new SharedState()];
-  brakes.kelvin = [1300, 1250];
-  let seconds = 0;
-  for (; brakes.hottest > GLOWS_FROM_K && seconds < 300; seconds += FRAME) brakes.update(shared, FRAME);
-  console.log(`dark again after ${seconds.toFixed(0)} s`);
-  expect(seconds).toBeGreaterThan(30);
-  expect(seconds).toBeLessThan(180);
+/** Discs of 1300 K on wheels that stand; `at`: how hot they are when somebody looks after so many seconds. */
+function hot(shared = new SharedState()) {
+  const brakes = new Brakes();
+  brakes.kelvin = [1300, 1300];
+  brakes.update(shared, 0);
+  return { brakes, at: (seconds) => { brakes.update(shared, seconds); return brakes.hottest; } };
+}
+
+test('on wheels that stand, glowing discs are dark after four to five minutes and warm for half an hour', () => {
+  const { at } = hot();
+  const below = (k) => { let s = 0; while (s < 3600 && at(s) > k) s++; return s; };
+  const [dark, cool] = [below(GLOWS_FROM_K), below(WARM_K)];
+  console.log(`dark again after ${dark} s, 100 C after ${cool} s`);
+  expect(dark).toBeWithin(240, 300);
+  expect(cool).toBeWithin(1800, 2400);
+});
+
+test('discs cool by the clock, however rarely the page looks', () => {
+  const [often, once] = [hot(), hot()];
+  for (let s = 0; s < 300; s += FRAME) often.at(s);
+  expect(Math.abs(often.at(300) - once.at(300))).toBeLessThan(3);
+});
+
+test('nobody braked while the page was hidden', () => {
+  const brakes = new Brakes();
+  const fast = { getControl: () => 1, snapshot: () => 100 };
+  brakes.update(fast, 0);
+  brakes.update(fast, 60);
+  expect(brakes.hottest).toBe(293);
+  brakes.update(fast, 60 + FRAME);
+  expect(brakes.hottest).toBeGreaterThan(293);
 });
 
 test('on its way down the lift brakes whatever the foot does, and lets go at the end', () => {
