@@ -51,7 +51,7 @@ export const FACTS: Record<FactKey, Fact> = {
     title: '7-speed ISR gearbox',
     figure: '50 ms',
     text: 'The gearbox sits ahead of the engine, not behind it, right in the center tunnel between the seats. Independent shifting rods: one already brings the next gear up while another still pulls the last one out, so a shift slams home in 50 ms.',
-    parts: [PartId.GearboxCasing, PartId.GearInputShaft, PartId.GearOutputShaft, ...four(PartId.GearIdler), ...four(PartId.GearIdler + 4), ...four(PartId.ShiftRod), ...four(PartId.GearSleeve), ...four(PartId.BlockerRing), ...four(PartId.BlockerRing + 4)],
+    parts: [PartId.GearboxCasing, PartId.GearInputShaft, PartId.GearOutputShaft, PartId.RearStepIdler, ...four(PartId.GearIdler), ...four(PartId.GearIdler + 4), ...four(PartId.ShiftRod), ...four(PartId.GearSleeve), ...four(PartId.BlockerRing), ...four(PartId.BlockerRing + 4)],
     view: { eye: [3.1, 1.6, 1.3], target: [0, 0.38, -0.3], fovYDeg: 24 },
     needs: 'inside',
   },

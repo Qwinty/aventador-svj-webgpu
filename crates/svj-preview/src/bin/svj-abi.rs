@@ -1,6 +1,6 @@
 //! Writes the TypeScript and WGSL mirrors of svj-core. `--check` fails if they are stale.
 use std::fmt::Write;
-use svj_core::{cameras::CAMERAS, dims, hardpoints, hotspots::HOTSPOTS, materials::MaterialId, parts::PartId, state::*, ABI_VERSION, PART_COUNT};
+use svj_core::{cameras::CAMERAS, dims, hardpoints, hotspots::HOTSPOTS, lift, materials::MaterialId, parts::PartId, state::*, ABI_VERSION, PART_COUNT};
 use svj_geom::BuildGroup;
 use svj_sim::drives::rear_turns;
 use svj_sim::powertrain::GEAR_TEETH;
@@ -68,6 +68,7 @@ fn typescript() -> String {
     }
     let _ = writeln!(o, "] as const;");
     let _ = writeln!(o, "\nexport const DRIVER_EYE: [number, number, number] = {:?};", hardpoints::DRIVER_EYE.to_array());
+    let _ = writeln!(o, "/** The lift: how far the body goes up, metres, and from which share of its way on. */\nexport const LIFT = {{ rise: {}, touch: {} }};", lift::RISE, lift::TOUCH);
     let turns = GEAR_TEETH.iter().enumerate().map(|(g, [driver, driven])| {
         let turns = *driven as f64 / *driver as f64 * rear_turns();
         if g == 0 { format!("'-1': {}", -turns) } else { format!("{g}: {turns}") }

@@ -167,13 +167,15 @@ fn plan_mirror(@builtin(global_invocation_id) thread: vec3u) {
   let at = id.x + id.y * half_width();
   light_sums[at] = vec2u(0u);
   light_sums[at + texels] = vec2u(0u);
-  if (!floor_in_sight(vec2i(id))) {
+  let glass = mirror_glass_at(id);
+  let empty = mirror_sample(id).x == 0u;
+  // Most texels show nothing, wherever the floor is.
+  if ((empty && glass.distance <= 0.0 && all(glass.added <= vec3f(0.0)) && all(glass.passed >= vec3f(1.0))) || !floor_in_sight(vec2i(id))) {
     textureStore(out_color, id, vec4f(0.0));
     textureStore(out_distance, id, vec4f(0.0));
     return;
   }
-  let glass = mirror_glass_at(id);
-  if (mirror_sample(id).x == 0u) {
+  if (empty) {
     textureStore(out_color, id, vec4f(glass.added, 1.0 - luminance(glass.passed)));
     textureStore(out_distance, id, vec4f(glass.distance));
     return;

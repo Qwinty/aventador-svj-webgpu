@@ -63,6 +63,9 @@ export const KEYS: { title: string; keys: Key[] }[] = [
       mode('Digit1', 'strada', '1, 2, 3', 'STRADA, SPORT, CORSA'),
       mode('Digit2', 'sport'),
       mode('Digit3', 'corsa'),
+      { codes: ['KeyU'], shown: 'U', does: 'lift the car, lower it', down: (c) => c.setLift(!c.lift.up) },
+      { codes: ['Comma'], shown: ', .', does: 'gear down, gear up, R to 7, on the lift', down: (c) => c.changeGear(-1) },
+      { codes: ['Period'], down: (c) => c.changeGear(1) },
     ],
   },
   {
@@ -97,7 +100,7 @@ export const KEYS: { title: string; keys: Key[] }[] = [
       { codes: [SEE_INSIDE], shown: 'X', does: 'see inside the engine', down: (c) => c.setInside(!c.inside) },
       { codes: ['KeyN'], shown: 'N', does: 'mechanics without the body', down: (c) => c.setBodyOff(!c.bodyOff) },
       { codes: ['KeyI'], shown: 'I', does: 'inspect mode', down: (c) => c.setInspect(!c.app.inspect) },
-      { codes: ['KeyJ'], shown: 'J', does: 'airflow', bigOnly: true, down: (c) => { c.app.setView({ airflow: !c.app.view.airflow }); c.changed(); } },
+      { codes: ['KeyJ'], shown: 'J', does: 'airflow', bigOnly: true, down: (c) => c.setAirflow(!c.app.view.airflow) },
       { codes: ['KeyF'], shown: 'F', does: 'fullscreen', down: (c) => c.toggleFullscreen() },
       { codes: ['KeyH'], shown: 'H', does: 'hide or show the UI', down: (c) => c.setVisible(!c.visible) },
       { codes: ['Slash', 'F1'], shown: '?', does: 'this list', down: (c) => { if (c.visible) c.togglePanel('keys'); } },

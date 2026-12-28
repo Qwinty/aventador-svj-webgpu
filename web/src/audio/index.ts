@@ -4,16 +4,47 @@ import type { AudioEngine, CreateAudio } from '../contracts';
 import type { WorkletOptions } from './svj-worklet';
 import workletUrl from './svj-worklet?worker&url';
 
+/** Longer than any browser needs that loads the file at all, also while it builds the car: Safari on a phone waits for a tap. */
+const FILE_MS = 5000;
+
+/** `new AudioContext` stops the main thread while the browser's audio process starts (up to 2.6 s) and while it looks at
+ *  loudspeakers that have been silent for some seconds (half a second). An <audio> that loads a file, which is never played, makes
+ *  the browser do both without stopping anything. Resolves when that is under way. If the process is stuck, Chrome gives up after
+ *  20 s and nothing avoids that wait, so all this belongs in loading, not in a click. */
+function loudspeakersAwake(): Promise<HTMLAudioElement> {
+  const file = new Audio();
+  const address = URL.createObjectURL(silence());
+  file.preload = 'auto';
+  return new Promise<void>((resolve) => {
+    file.oncanplaythrough = file.onerror = () => resolve();
+    setTimeout(resolve, FILE_MS);
+    file.src = address;
+  }).then(() => {
+    URL.revokeObjectURL(address);
+    return file;
+  });
+}
+
+/** A tenth of a second, as a WAV file: 48 kHz, one channel of 16 bits. */
+function silence(): Blob {
+  const [rate, bytes] = [48_000, 9_600];
+  const words = (...values: number[]) => new Uint32Array(values);
+  return new Blob(['RIFF', words(36 + bytes), 'WAVEfmt ', words(16, 0x1_0001, rate, rate * 2, 0x10_0002), 'data', words(bytes), new Uint8Array(bytes)], { type: 'audio/wav' });
+}
+
 class SvjAudio implements AudioEngine {
   started = false;
   private ready: Promise<AudioContext> | null = null;
   private engine: AudioWorkletNode | null = null;
+  /** Somebody waits for the sound. */
+  private readonly wanted = Promise.withResolvers<void>();
 
   constructor(private readonly shared: SharedArrayBuffer) {}
 
   async prepare(): Promise<void> { await this.build(); }
 
   async start(): Promise<void> {
+    this.wanted.resolve();
     const context = await this.build();
     // The page keeps the permission of its first gesture, so resuming after an await is allowed.
     await context.resume();
@@ -42,11 +73,11 @@ class SvjAudio implements AudioEngine {
 
   /** Everything up to a suspended context with the synthesizer connected. */
   private async launch(): Promise<AudioContext> {
-    // `new AudioContext` stops the main thread until the browser's audio process answers. On a cold start that is up to
-    // 2.6 s; listing the devices first starts that process without stopping anything and leaves under 0.1 s. If the
-    // process is stuck, Chrome gives up after 20 s and nothing avoids that wait, so it belongs in loading, not in a click.
+    const file = await Promise.race([loudspeakersAwake(), this.wanted.promise]);
+    // The browser's audio process answers in turn, so this waits for it to start and to have looked at the loudspeakers, too.
     await navigator.mediaDevices?.enumerateDevices().catch(() => []);
     const context = new AudioContext({ sampleRate: 48_000, latencyHint: 'interactive' });
+    file?.removeAttribute('src');
     try {
       const response = await fetch('/wasm/svj_audio.wasm');
       if (!response.ok) throw new Error(`svj_audio.wasm: HTTP ${response.status}`);

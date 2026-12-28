@@ -614,3 +614,20 @@ fn gear_buttons(m: &mut MeshBuffer) {
     extrude(m, surf(M::InteriorPlastic), lip, &rounded(&slab(-0.0155, -0.0085), 0.0016, 3), &[], 0.0120, 0.0012);
     extrude(m, surf(M::SatinGreyPlastic), lip, &rounded(&slab(-0.0092, -0.0072).map(|p| p * v2(0.94, 1.0)), 0.0006, 2), &[], 0.0112, 0.0005);
 }
+
+/// The page finds the key by its place: `REVERSE_KEY` in web/src/interaction/targets.ts.
+#[test]
+fn the_page_knows_where_the_key_r_is() {
+    let (low, high) = (v(0.021, 0.474, 0.203), v(0.055, 0.494, 0.240));
+    let m = part(gear_buttons);
+    // Its letter is the only red print on this side.
+    let letter: Vec<Vec3> = m.vertices.iter().filter(|q| q.material() == M::StartButtonLit as u32 && q.pos().x > 0.02).map(|q| q.pos()).collect();
+    assert!(letter.len() > 20, "{} corners", letter.len());
+    let (a, b) = letter.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
+    assert!(a.cmpgt(low + 0.004).all() && b.cmplt(high - 0.004).all(), "{a} to {b}");
+    // The whole cap of the key lies in the box.
+    let cap = [v2(-0.0230, -0.0110), v2(-0.0440, -0.0140), v2(-0.0530, 0.0020), v2(-0.0450, 0.0170), v2(-0.0230, 0.0150)];
+    for p in cap.map(|c| gear_frame().transform_point3((c * 0.97).extend(0.0119))) {
+        assert!(p.cmpge(low).all() && p.cmple(high).all(), "{p}");
+    }
+}

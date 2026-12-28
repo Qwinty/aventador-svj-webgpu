@@ -664,7 +664,7 @@ fn light_rig(m: &mut MeshBuffer) {
 
     base(m);
     ball(m, vec3(-1.10, 0.15, 0.80), 0.15, M::BodyPaint, PART, 128);
-    ball(m, vec3(1.30, 0.16, 0.52), 0.16, M::TestChrome, PART, 128);
+    ball(m, vec3(1.30, 0.16, 0.52), 0.16, M::Chrome, PART, 128);
     ball(m, vec3(1.02, 0.12, 0.98), 0.12, M::TestGrey18, PART, 96);
 }
 

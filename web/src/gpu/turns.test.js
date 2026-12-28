@@ -14,7 +14,7 @@ test('compiles at most so many pipelines at once, the longest first, and passes 
     return `made ${label}`;
   };
   const device = { createComputePipelineAsync: create, createRenderPipelineAsync: create };
-  compileInTurns(device, 2);
+  compileInTurns(device, undefined, 2);
   const results = await Promise.allSettled([
     device.createComputePipelineAsync({ label: 'a' }), device.createRenderPipelineAsync({ label: 'broken' }),
     device.createComputePipelineAsync({ label: 'b' }), device.createComputePipelineAsync({ label: 'shade' }),

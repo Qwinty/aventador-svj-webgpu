@@ -53,7 +53,7 @@ const CABIN_FROM_Y = 0.45;
 const NOT_THROUGH_PANES = new Set<number>([MaterialId.stitch_accent, MaterialId.engine_glass]);
 /** Solid, they would hide the lamps behind them, and their clear glass changes next to nothing: left out. */
 const COVERS = new Set<number>([MaterialId.lamp_lens_clear]);
-const LETTERS = new Set<number>([MaterialId.tire_lettering, MaterialId.caliper_logo, MaterialId.badge_gold, MaterialId.badge_black_enamel, MaterialId.badge_green_enamel, MaterialId.plaque_silver, MaterialId.plaque_ink, MaterialId.start_cover_red]);
+const LETTERS = new Set<number>([MaterialId.tire_lettering, MaterialId.anodized_blue, MaterialId.spring_ohlins_yellow, MaterialId.caliper_logo, MaterialId.badge_gold, MaterialId.badge_black_enamel, MaterialId.badge_green_enamel, MaterialId.plaque_silver, MaterialId.plaque_ink, MaterialId.start_cover_red]);
 const buffersOf = (o: object) => Object.values(o).map((a: ArrayBufferView<ArrayBuffer>) => a.buffer);
 
 /** What can be seen of the cabin from outside. */

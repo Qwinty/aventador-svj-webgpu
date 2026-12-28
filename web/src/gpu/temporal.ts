@@ -8,6 +8,7 @@ import type { RealtimeFrame, RealtimeOutput } from './realtime';
 import type { Scene } from './scene';
 import { looked, ShadowMemory, type Viewed } from './shadow_memory';
 import { source } from './shaders';
+import { blurred, sway } from './wheel_blur';
 
 const HDR: GPUTextureFormat = 'rgba16float';
 const PAST_BYTES = 192;
@@ -71,6 +72,8 @@ interface Seen {
   repaint?: string;
   light: string;
   inside: number;
+  /** How far body and tub have gone: what fades where it stands changes nothing else. */
+  away: string;
   live: string;
   /** What of `live` lights more than its own screen. Flames and low beams do too: the shader looks after them. */
   lights: string;
@@ -80,6 +83,11 @@ interface Seen {
   headlights: number;
   pose: Float32Array;
 }
+
+/** Round and smooth: turning, they look as if they stood still, and so do the lamps they mirror. Were their old pictures turned with
+ *  them, those lights would be smeared round the shaft. They follow the body alone. */
+const ROUND = [PartId.PropShaft, PartId.RearShaft, PartId.CoolantPumpShaft];
+const BODY = PartId.SuspensionStatic * 16;
 
 export class Temporal {
   private readonly past: GPUBuffer;
@@ -140,15 +148,15 @@ export class Temporal {
   }
 
   /** Compares this frame with the last one and decides where its samples go. */
-  begin({ view, live, pose, presence }: FrameInput, camera: CameraFrame, coarse = false): Shift {
+  begin({ view, live, pose, presence, turning }: FrameInput, camera: CameraFrame, coarse = false): Shift {
     const { last } = this;
-    const seen: Seen = { camera, look: JSON.stringify([view.floor, view.aov, view.dust, view.lamps]), paint: view.paint, light: view.light, repaint: view.repaint && JSON.stringify(view.repaint), inside: view.body?.inside ?? 0, live: liveKey(live), lights: JSON.stringify([live.driveMode, live.engineRunning, view.hall]), relight: JSON.stringify([view.light, view.relight]), cabinLight: live.cabinLight, headlights: view.headlights, pose };
+    const seen: Seen = { camera, look: JSON.stringify([view.floor, view.aov, view.dust, view.lamps]), paint: view.paint, light: view.light, repaint: view.repaint && JSON.stringify(view.repaint), inside: view.body?.inside ?? 0, away: JSON.stringify([view.body?.gone, view.body?.tubGone]), live: liveKey(live), lights: JSON.stringify([live.driveMode, live.engineRunning, view.hall]), relight: JSON.stringify([view.light, view.relight]), cabinLight: live.cabinLight, headlights: view.headlights, pose };
     const valid = last !== undefined && last.look === seen.look && (last.paint === seen.paint || seen.repaint !== undefined) && (last.light === seen.light || view.relight !== undefined) && Math.abs(last.inside - seen.inside) < 0.2
       && dot(last.camera.forward, camera.forward) > CUT_TURN && Math.hypot(...sub(last.camera.eye, camera.eye)) < CUT_STEP;
     const rests = valid && last.inside === seen.inside && last.camera.viewProjection.every((x, i) => x === camera.viewProjection[i]);
     const restyled = this.restyling > 0;
     if (restyled) this.restyling--;
-    const same = rests && !restyled && last.live === seen.live && last.lights === seen.lights && last.relight === seen.relight && last.repaint === seen.repaint && last.headlights === seen.headlights && last.pose.every((x, i) => x === pose[i]);
+    const same = rests && !restyled && last.away === seen.away && last.live === seen.live && last.lights === seen.lights && last.relight === seen.relight && last.repaint === seen.repaint && last.headlights === seen.headlights && last.pose.every((x, i) => x === pose[i]);
     this.still = same ? this.still + 1 : 0;
 
     const past = new Float32Array(PAST_BYTES / 4);
@@ -173,6 +181,11 @@ export class Temporal {
       const before = (last?.pose ?? pose).slice();
       // What comes back was nowhere.
       for (const part of [...LEAVES, ...COMES]) if (before[part * 16 + 15] === 0) before.set(pose.subarray(part * 16, part * 16 + 16), part * 16);
+      for (const part of [...ROUND, ...blurred(turning)]) {
+        for (let i = 0; i < 16; i++) before[part * 16 + i] = pose[part * 16 + i];
+        for (let i = 12; i < 15; i++) before[part * 16 + i] += before[BODY + i] - pose[BODY + i];
+      }
+      sway(before, turning, this.index);
       queue.writeBuffer(this.pastPose, 0, before);
     }
     this.last = same ? last : { ...seen, pose: pose.slice() };

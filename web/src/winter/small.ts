@@ -31,7 +31,7 @@ export class SmallWinter {
   static async create(gpu: Gpu, host: SmallHost, progress: (share: number) => void): Promise<SmallWinter> {
     const { device } = gpu;
     const step = steps(4, progress);
-    const layout = gpu.layout('winter', GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, ['uniform', 'textureUnfilterable', 'textureUintMs', 'depthMs', 'depthMs', 'textureArray', 'sampler', 'read', 'read', 'sampler', 'textureUnfilterableMs', 'texture']);
+    const layout = gpu.layout('winter', GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, ['uniform', 'textureUnfilterable', 'textureUintMs', 'depthMs', 'depthMs', 'textureArray', 'sampler', 'read', 'sampler', 'textureUnfilterableMs', 'texture']);
     const both = device.createPipelineLayout({ bindGroupLayouts: [host.scene.layout, layout] });
     const module = gpu.module('winter', winterSmallCode);
     const pipeline = async (name: string, vertex: string, format: GPUTextureFormat, more: Partial<GPURenderPipelineDescriptor> = {}, blend?: GPUBlendState) => {
@@ -56,7 +56,7 @@ export class SmallWinter {
 
   private bindings(source: GPUTextureView, cleared: GPUTextureView): GPUBindGroup {
     const { common, frame } = this;
-    return this.gpu.bind('winter', this.made.layout, [common.uniform, source, frame!.surfaces, frame!.depth, frame!.depthBelow, common.cracks.createView(), common.samplers[0], common.bulbs.buffer, common.studs.buffer, common.samplers[1], frame!.lits, cleared]);
+    return this.gpu.bind('winter', this.made.layout, [common.uniform, source, frame!.surfaces, frame!.depth, frame!.depthBelow, common.cracks.createView(), common.samplers[0], common.bulbs.buffer, common.samplers[1], frame!.lits, cleared]);
   }
 
   /** While the car is shaded, over the pixels of these kinds. */

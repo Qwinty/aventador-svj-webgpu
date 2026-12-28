@@ -239,14 +239,40 @@ pub const DRIVER_EYE: Vec3 = v(0.379, 0.945, -0.040);
 pub const CLUTCH_Z: f32 = -0.540;
 pub const GEARBOX_FRONT_Z: f32 = 0.080;
 pub const INPUT_SHAFT: [f32; 2] = [0.0, 0.300];
-/// Output shaft beside the input shaft; also the prop-shaft line to the front differential.
-pub const OUTPUT_SHAFT: [f32; 2] = [0.0, 0.205];
+/// Output shaft under the input shaft; also the prop-shaft line to the front differential. As low as the wheel of first gear
+/// and the casing round it can stand over the closed floor (y 0.1254) with 5 mm of air while the engine rolls.
+pub const OUTPUT_SHAFT: [f32; 2] = [0.0, 0.2105];
 pub const FRONT_DIFF: Vec3 = v(0.0, 0.290, 1.350);
 /// Front axle drive: coupling and differential in one case (parts diagrams 409 01, 409 02 and 521 01). Its axis is the
-/// pinion line of the differential: the prop shaft climbs 85 mm to it. Z is the middle of its rear flange.
+/// pinion line of the differential: the prop shaft climbs 80 mm to it. Z is the middle of its rear flange.
 pub const HALDEX: Vec3 = v(FRONT_DIFF.x, FRONT_DIFF.y, 0.900);
 /// Axis of the rear crown wheel, across the car under the crank; drop gears lead up to the driveshafts.
-pub const REAR_FINAL_DRIVE: Vec3 = v(OUTPUT_SHAFT[0], OUTPUT_SHAFT[1], -1.265);
+pub const REAR_FINAL_DRIVE: Vec3 = v(0.0, REAR_PINION[1], -1.265);
+/// Open shaft along the engine's right side to the rear differential (parts diagram 521 02), parallel to Z: x, y. It passes
+/// between the starter ring and the tub's tunnel, which stands 160 mm from the middle: further out there is no way through.
+pub const REAR_SHAFT: [f32; 2] = [-0.112, 0.189];
+/// Its ends inside the bell housing and inside the snout of the differential.
+pub const REAR_SHAFT_Z: [f32; 2] = [-0.505, -1.170];
+/// Wheel between the gearbox output and that shaft, half way.
+pub const REAR_STEP_IDLER: [f32; 2] = [0.5 * (OUTPUT_SHAFT[0] + REAR_SHAFT[0]), 0.5 * (OUTPUT_SHAFT[1] + REAR_SHAFT[1])];
+/// Bevel pinion of the rear axle, beside the shaft that drives it.
+pub const REAR_PINION: [f32; 2] = [-0.060, 0.205];
+/// Coolant pump on the engine's left flank at the clutch end: axis of its long shaft (x, y), and Z of the pump's tail face
+/// and of the boss on the engine's tail that drives the shaft (parts diagram 121 01).
+pub const COOLANT_PUMP: [f32; 2] = [0.150, 0.345];
+pub const COOLANT_PUMP_Z: [f32; 2] = [-0.790, -1.135];
+/// Flexible pieces of hose between the rolling engine and what is fixed to the car: end on the engine, end on the car.
+/// Oil: suction of the pump, scavenge left, scavenge right.
+pub const OIL_HOSES: [[Vec3; 2]; 3] = [
+    [v(0.125, 0.365, -1.500), v(0.125, 0.365, -1.642)],
+    [v(0.168, 0.402, -1.500), v(0.130, 0.410, -1.642)],
+    [v(-0.130, 0.385, -1.500), v(-0.120, 0.385, -1.642)],
+];
+/// Lower coolant hoses of the side radiators, left and right.
+pub const COOLANT_HOSES: [[Vec3; 2]; 2] = [
+    [v(0.205, 0.300, -0.745), v(0.330, 0.285, -0.790)],
+    [v(-0.156, 0.300, -0.828), v(-0.300, 0.285, -0.829)],
+];
 /// Ends of the left exhaust flex joint: the first moves with the engine, the second is fixed.
 pub const EXHAUST_FLEX_L: [Vec3; 2] = [v(0.274, 0.459, -1.385), v(0.262, 0.459, -1.461)];
 /// Twin titanium tailpipe tips, left.

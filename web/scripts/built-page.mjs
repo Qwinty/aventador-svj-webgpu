@@ -40,15 +40,19 @@ export function withSizes(html, sizes) {
 
 /** The sizes stand in one of the files they count, so they are written until they are right. */
 export function weighed(files) {
-  let html = new TextDecoder().decode(files.get('/index.html'));
-  let sizes = sizesOf(files);
-  for (let turn = 0; turn < 20; turn++) {
-    html = withSizes(html, sizes);
-    const now = sizesOf(new Map(files).set('/index.html', new TextEncoder().encode(html)));
-    if (now.total === sizes.total) break;
-    sizes = now;
+  const page = new TextDecoder().decode(files.get('/index.html'));
+  // The page names its own size. With some packers no number fits itself and two take turns: a space more, and one does.
+  for (let spaces = 0; spaces < 32; spaces++) {
+    let html = page + ' '.repeat(spaces);
+    let sizes = sizesOf(files);
+    for (let turn = 0; turn < 20; turn++) {
+      html = withSizes(html, sizes);
+      const now = sizesOf(new Map(files).set('/index.html', new TextEncoder().encode(html)));
+      if (now.total === sizes.total) return { html, sizes };
+      sizes = now;
+    }
   }
-  return { html, sizes };
+  throw new Error('The page finds no size that is its own.');
 }
 
 const read = (folder) => new Map(readdirSync(folder, { recursive: true, withFileTypes: true })

@@ -125,10 +125,11 @@ pub fn rack_for(axle: usize, angle: f32) -> f32 {
     rack
 }
 
-/// Solve corner `i` so that the hub, seen through `body`, stays at its rest height plus `lift`.
-pub fn solve(i: usize, body: &Mat4, rack: f32) -> Corner {
+/// Solve corner `i` so that the hub, seen through `body`, stands at its rest height plus `up`. `inner_joint` is where the inner
+/// joint of its driveshaft stands: the rear final drive rolls with the engine.
+pub fn solve(i: usize, body: &Mat4, rack: f32, up: f32, inner_joint: Vec3) -> Corner {
     let h = hp::corner(i);
-    let height = |k: &Knuckle| body.transform_point3(k.upright.transform_point3(h.hub)).y - h.hub.y;
+    let height = |k: &Knuckle| body.transform_point3(k.upright.transform_point3(h.hub)).y - h.hub.y - up;
     let mut angle = 0.0;
     let mut k = knuckle(&h, angle, rack);
     let mut miss = height(&k);
@@ -179,7 +180,7 @@ pub fn solve(i: usize, body: &Mat4, rack: f32) -> Corner {
         damper,
         spring,
         tie: carry(h.tie_inboard, h.tie_outboard, h.tie_inboard + Vec3::X * rack, upright.transform_point3(h.tie_outboard)),
-        halfshaft: carry(joint, h.halfshaft_inboard, upright.transform_point3(joint), h.halfshaft_inboard),
+        halfshaft: carry(joint, h.halfshaft_inboard, upright.transform_point3(joint), inner_joint),
     }
 }
 

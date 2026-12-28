@@ -11,11 +11,11 @@ const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const smooth = (x: number) => { const t = clamp(x); return t * t * (3 - 2 * t); };
 const between = (t: number, from: number, to: number) => clamp((t - from) / (to - from));
 
-/** How far the light of the hall is up at these seconds. The tyres change while it is darkest. */
+/** How far the light of the hall is up at these seconds. */
 const LIGHT: readonly (readonly [number, number])[] = [[0, 1], [1, 0.16], [1.35, 0], [1.6, 0], [2.6, 0.18], [4, 0.45], [COMES_S, 1]];
 const [LANDS, ICED] = [1.05, 2.55];
 
-export interface Season { amounts: Pick<WinterAmounts, 'ice' | 'tree' | 'bulbs' | 'snow' | 'studs' | 'star'>; light: number }
+export interface Season { amounts: Pick<WinterAmounts, 'ice' | 'tree' | 'bulbs' | 'snow' | 'star'>; light: number }
 
 /** What there is of winter `t` seconds after it began to come. */
 export function winterAt(t: number): Season {
@@ -28,7 +28,6 @@ export function winterAt(t: number): Season {
       star: t <= 0.1 ? -1 : t < LANDS ? 1 - falls * (1.35 - 0.35 * falls) : -between(t, LANDS, LANDS + 0.5),
       // The flake cracks the floor where it lands, and from there it goes faster and faster.
       ice: t <= LANDS ? 0 : 0.055 + 0.945 * between(t, LANDS, ICED) ** 1.8,
-      studs: between(t, 1.35, 1.6),
       bulbs: between(t, 2.5, 4),
       tree: smooth(between(t, 2.5, 4.05)),
       snow: smooth(between(t, 3.7, COMES_S)),

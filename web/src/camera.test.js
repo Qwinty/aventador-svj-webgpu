@@ -81,3 +81,39 @@ test('the page opens where the fixed camera stands, and the car stays in the mid
   expect(off[0]).toBeLessThan(0.015);
   expect(Math.max(...off)).toBeLessThan(0.05);
 });
+
+test('a hand moves the picture with it, never under the floor or far from the car, and one step leads back', () => {
+  const c = camera();
+  c.glideTo(VIEWS.side.view);
+  const before = c.update(100);
+  c.update(100);
+  const [height, fov] = [1080, (before.fovYDeg * Math.PI) / 360];
+  c.pan(0, 108, height);
+  const after = c.update(100);
+  // The car follows by a tenth of the picture, so the camera went up by that much.
+  const tall = 2 * Math.tan(fov) * Math.hypot(...before.target.map((v, i) => v - before.eye[i]));
+  expect(after.target[1] - before.target[1]).toBeCloseTo(tall / 10, 1);
+  expect(c.panned).toBe(true);
+  expect(forward(after)[2]).toBeCloseTo(forward(before)[2], 3);
+  for (let i = 0; i < 100; i++) c.pan(0, -500, height);
+  const low = c.update(100);
+  expect(low.eye[1]).toBeGreaterThan(0.02);
+  expect(low.target[1]).toBeGreaterThan(0.04);
+  for (let i = 0; i < 100; i++) c.pan(900, 0, height);
+  expect(Math.hypot(...c.update(100).target)).toBeLessThan(3.2);
+  c.recentre();
+  c.update(100).target.forEach((v, i) => expect(v).toBeCloseTo(before.target[i], 3));
+  expect(c.panned).toBe(false);
+});
+
+test('two fingers at rest change nothing, and a lifted car takes a near camera along once', () => {
+  const c = camera();
+  c.glideTo(VIEWS.wheel.view);
+  c.update(100);
+  const before = c.update(100);
+  c.pinch(before, 1, 0, 0, 1080);
+  c.update(100).eye.forEach((v, i) => expect(v).toBeCloseTo(before.eye[i], 3));
+  c.carry(0.15, 1);
+  expect(c.update(100).eye[1] - before.eye[1]).toBeCloseTo(0.15, 3);
+  expect(c.panned).toBe(false);
+});

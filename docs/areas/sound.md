@@ -4,7 +4,7 @@ State: clip E, approved by Maxim on 2026-12-24 and merged (`06d5628`). Clips and
 
 ## Files
 - `crates/svj-audio/src/`: `gas.rs` (cylinders, pipes, silencer, noises, pops), `drivetrain.rs` (crank, control unit, flaps, limiter, gearbox, car), `mech.rs` (engine noise), `mix.rs` (plain microphone), `space/` (listener: head, hall, car body), `dsp.rs`, `wasm.rs`. Tools: `bin/svj-render.rs` (scenes), `bin/svj-space.rs` (probes).
-- `web/src/audio/`, `tools/check_audio.py`, `tools/check_space.py`, `tools/audio_round.py` (not in this copy). Tests: `crates/svj-audio/tests/`.
+- `web/src/audio/`, `tools/check_audio.py`, `tools/check_space.py`, `tools/audio_round.py` (not in this copy). Tests: `crates/svj-audio/tests/`. `new AudioContext` stops the page for 0.5 s if nothing has played for some seconds: that is a visitor's case. A probe that plays keeps the loudspeakers awake and finds nothing. What avoids it: `loudspeakersAwake` in `web/src/audio/index.ts`. `sinkId: none`, other options or only listing the devices do not. Preparing later moves the stop into the first turn of the camera. Probe: an unpublished file.
 - Not this area: `svj-core` (frozen). The snapshot moves the visible parts: revs and roll belong to the picture too.
 
 ## Invariants

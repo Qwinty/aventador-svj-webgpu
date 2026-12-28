@@ -27,6 +27,7 @@ The body goes apart (Maxim's choice, 2026-12-24), with the carbon tub left stand
 - The reference for "the body rocks" is `SuspensionStatic`, not `ShellStatic`: that one can be gone.
 
 ## Invariants
+- **The body waits for the camera:** switched off from the seat, nothing comes apart until the camera is out (`moveBody`, `director.inOrbit`), or the cabin dissolves around the eye. Airflow needs the body: its switch is hidden without one, and it goes off with it (`setAirflow`).
 - A new part: does it belong to the body? Then a line in `PIECES`. What is not there stays with the mechanics.
 - Shares have to be written once more when the body is back (`bodyOff` in `scene.ts`), or the car has no glass.
 - Where samples count unlike each other nothing may be guessed from two of them: `plan_shading` took samples 1 and 2 for the surface of 0 and 3 and dropped a whole fender for single frames (`veiled` turns that off).

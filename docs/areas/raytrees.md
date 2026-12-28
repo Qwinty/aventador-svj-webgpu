@@ -5,7 +5,7 @@ State 2026-12-24 (branch `t3/split-ray-trees-in-the-background`). The rays thems
 ## What happens
 1. A first visit draws with the first trees: each group's worker builds one per part (`gpu/wide.ts`), `gpu/join.ts` joins those of the parts that move together at the top. 78 of these sets matter; what shows only when one looks inside (`XRAY_ONLY`) keeps its first tree.
 2. When all shaders are there and the entrance is over, `geometry/improve.ts` starts 2 workers (1 below 6 processor threads). They read the groups from the browser's store and build one better tree per set (`geometry/better.ts`, `crates/svj-raytree`): a long triangle may lie in two boxes. Large sets are a job each, all under 60,000 triangles one job together.
-3. A finished job is first written to the store (`better-<part>`), then handed over. `gpu/trees.ts` uploads one slice per frame and changes the set's root when everything is there.
+3. A finished job is first written to the store (`better-<part>`), then handed over. `gpu/trees.ts` uploads one slice per frame and changes the set's root when everything is there. When the last one is in, `main.ts` says so (`settle`), and the room kept for them goes back (`gpu/pack.ts`): 156 MB. All trees move close together into shorter buffers, some of them each frame, first the nodes, then the triangles; rays go on in the old ones until everything is there. The nodes pass through the page, which shifts their references; the triangles stay on the card.
 4. The next visit starts with what is in the store and builds only what is missing.
 
 ## Rules
@@ -47,7 +47,7 @@ What shows only in See inside (role `XRAY_ONLY`, 1.14 million triangles, 99 MB) 
 - `Scene.extend`: one buffer after the other is made longer (new one, copy, old one freed), each in a frame of its own. After every step the picture is the same; trees, clusters and draws join the lists in the last one. The new part always goes to the end, also when the gap of the better trees has room.
 - The baker of the level Low goes on reading the old corners; they are given back when it is done (`Shares.letGo`). Never wait for it: 2 s.
 - For that moment the old and the new buffer lie side by side: at most 0.45 GB more (0.6 GB at a first visit, whose buffers have the gap).
-- Whoever holds a buffer of the scene in a bind group renews it in `rebind()` or, like `cull.ts`, when the buffer is another one.
+- What stores a place in the buffers of the trees has to be shifted in `pack.ts` too (`repoint`, `movedNode`); `pack.test.js` walks every tree after every frame. `Trees.blocks` goes by tree, not by part: a part that shows only inside can have one tree in the engine bay and one in `internals`. `extend` stops a move, which begins anew afterwards. Whoever holds a buffer of the scene in a bind group renews it in `rebind()` or, like `cull.ts`, when the buffer is another one.
 
 ## Tried
 | Setting | Result |

@@ -47,11 +47,24 @@ fn joints() -> Vec<Joint> {
         own("anti-roll bar in its clamp", PartId::AntiRollBar.nth(i), fixed, bar.axis.with_x((hp::corner(i).rocker_pivot.x.abs() - 0.119) * side));
         own("driveshaft, outer joint", PartId::Halfshaft.nth(i), PartId::WheelSpin.nth(i), outer_joint(i));
     }
+    for (i, [engine, car]) in hp::OIL_HOSES.into_iter().enumerate() {
+        add(format!("oil hose on the engine's pipe, {i}"), PartId::OilHose.nth(i), PartId::EngineExternal, engine);
+        add(format!("oil hose on the tank's neck, {i}"), PartId::OilHose.nth(i), PartId::MonocoqueStatic, car);
+    }
     for i in 0..2 {
         let at = corner(i).halfshaft_inboard;
         add(format!("driveshaft in its joint, {i}"), PartId::Halfshaft.nth(i), PartId::FrontAxleFlange.nth(i), at + Vec3::X * 0.05 * corner_side(i));
         add(format!("output of the front differential, {i}"), PartId::FrontAxleFlange.nth(i), PartId::DrivelineStatic, at.with_x(0.0960 * corner_side(i)));
     }
+    for i in 0..2 {
+        let (at, side) = (corner(2 + i).halfshaft_inboard, corner_side(i));
+        add(format!("rear driveshaft in its joint, {i}"), PartId::Halfshaft.nth(2 + i), PartId::RearAxleFlange.nth(i), at + Vec3::X * 0.05 * side);
+        add(format!("output of the rear differential, {i}"), PartId::RearAxleFlange.nth(i), PartId::EngineCasing, at.with_x(0.1385 * side));
+    }
+    let [front, tail] = hp::REAR_SHAFT_Z;
+    let beside = |z: f32| v(hp::REAR_SHAFT[0], hp::REAR_SHAFT[1] - 0.015, z);
+    add("side shaft in the bell housing".into(), PartId::RearShaft, PartId::GearboxCasing, beside(front - 0.123));
+    add("side shaft in the differential".into(), PartId::RearShaft, PartId::EngineCasing, beside(tail + 0.048));
     add("halves of the front bar".into(), PartId::AntiRollBar, PartId::AntiRollBar.nth(1), hp::ROLL_BAR[0].axis);
     add("halves of the rear bar".into(), PartId::AntiRollBar.nth(2), PartId::AntiRollBar.nth(3), hp::ROLL_BAR[1].axis);
 
@@ -81,6 +94,21 @@ fn joints() -> Vec<Joint> {
         for end in [-1.0, 1.0] {
             add(format!("valve body on the pipe, {i}"), PartId::ExhaustValve, PartId::ExhaustStatic, at(hp::EXHAUST_VALVE + way * hp::EXHAUST_VALVE_HALF * end + out * 0.038));
         }
+    }
+    // Belt end: every wheel holds the belt, the rollers sit on their posts.
+    let engine = PartId::EngineExternal;
+    let wheels = svj_sim::drives::belt_wheels();
+    for (i, part) in [PartId::AccessoryDrive.nth(1), PartId::BeltRoller.nth(2), PartId::AccessoryDrive.nth(3), PartId::BeltRoller.nth(1), PartId::AccessoryDrive, PartId::BeltRoller, PartId::AccessoryDrive.nth(2)].into_iter().enumerate() {
+        let from = svj_sim::drives::belt_run(i, svj_sim::drives::BELT[0])[0];
+        add(format!("belt on its wheel {i}"), PartId::AccessoryDrive.nth(4), part, from.extend(-1.394));
+        if part.0 >= PartId::BeltRoller.0 {
+            add(format!("belt roller on its post, wheel {i}"), part, engine, wheels[i].0.extend(-1.394));
+        }
+    }
+    add("coolant pump's shaft in the pump".into(), PartId::CoolantPumpShaft, engine, v(hp::COOLANT_PUMP[0], hp::COOLANT_PUMP[1], hp::COOLANT_PUMP_Z[0]));
+    for (i, [near, far]) in hp::COOLANT_HOSES.into_iter().enumerate() {
+        add(format!("coolant hose on the engine, {i}"), PartId::CoolantHose.nth(i), engine, near);
+        add(format!("coolant hose on the fixed pipe, {i}"), PartId::CoolantHose.nth(i), PartId::EngineBayTrim, far);
     }
     list
 }

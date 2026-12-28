@@ -1,7 +1,6 @@
-//! Propeller shaft, Haldex Gen-IV coupling, both final drives. The shaft climbs from the gearbox to the front axle drive.
+//! Propeller shaft, Haldex Gen-IV coupling, front final drive (the rear one: `rear_axle.rs`). The shaft climbs from the gearbox to the front axle drive.
 //! That is one bolted unit (diagram 521 01): the differential's case in front (`suspension::front_differential`), behind it
 //! the coupling. The ribbed drum of diagram 409 02 is the coupling's clutch basket and stands inside, on the pinion shaft.
-use super::gearbox::{mesh_turn, CROWN_R};
 use super::steel::{grind_teeth, BODY, GROUND};
 use super::ROUND;
 use super::lean::collar;
@@ -9,9 +8,9 @@ use crate::hardware::*;
 use crate::MeshBuffer;
 use core::f32::consts::{PI, TAU};
 use glam::{Mat4, Vec2, Vec3};
-use svj_core::hardpoints::{FRONT_DIFF, HALDEX, REAR, REAR_FINAL_DRIVE};
+use svj_core::hardpoints::{FRONT_DIFF, HALDEX};
 use svj_core::{MaterialId as M, PartId};
-use svj_sim::drives::{prop_line, CROWN_TEETH, DROP_TEETH, FRONT_BEVEL_TEETH};
+use svj_sim::drives::{prop_line, FRONT_BEVEL_TEETH};
 
 /// First plate of the clutch pack, and the end wall of its basket, just behind the case of the crown wheel.
 const PACK: f32 = 1.1600;
@@ -21,9 +20,6 @@ const CASE_TAIL: f32 = 0.9580;
 pub const CASE_JOINT: f32 = 1.2050;
 /// Pitch radius of the front crown wheel.
 const FRONT_CROWN_R: f32 = 0.0520;
-/// Drop gears of the rear axle: middle plane, and half their width.
-const DROP_X: f32 = 0.1283;
-const DROP_W: f32 = 0.0036;
 
 fn on_shaft(z: f32) -> Mat4 {
     Mat4::from_translation(HALDEX.with_z(z))
@@ -34,13 +30,10 @@ pub fn build(m: &mut MeshBuffer) {
     prop_shaft(m);
     haldex_flange(m);
     haldex_casing(m);
-    drop_case(m, 1.0);
-    drop_case(m, -1.0);
 }
 
 pub fn internals(m: &mut MeshBuffer) {
     haldex(m);
-    rear_final_drive(m);
     front_internals(m);
 }
 
@@ -193,120 +186,6 @@ fn haldex_casing(m: &mut MeshBuffer) {
 /// Frame in the plane of the drop gears: local X up, local Y forward, local Z to the car's left.
 fn across(p: Vec3, x: f32) -> Mat4 {
     Mat4::from_cols(Vec3::Y.extend(0.0), Vec3::Z.extend(0.0), Vec3::X.extend(0.0), p.with_x(x).extend(1.0))
-}
-
-/// Crown wheel under the crank, side shafts, and on each flank a pair of gears up to the driveshaft
-/// flange, in a flat case bolted to the block.
-fn rear_final_drive(m: &mut MeshBuffer) {
-    let (low, high) = (REAR_FINAL_DRIVE, REAR.halfshaft_inboard);
-    let s = Surf::new(BODY, PartId::RearFinalDrive);
-    let [pinion, crown] = CROWN_TEETH;
-    let pinion_r = CROWN_R * pinion as f32 / crown as f32;
-    bevel(m, s, low, -Vec3::X, Vec3::Z, crown, CROWN_R, pinion_r, 0.0110, false);
-    // Crown carrier with the differential.
-    let half = |x: f32, r: f32, b: f32| (v2(r, x), b);
-    let carrier = [
-        half(-0.0420, 0.0, 0.0), half(-0.0420, 0.0150, 0.001), half(-0.0300, 0.0150, 0.001), half(-0.0290, CROWN_R - 0.0040, 0.001), half(-0.0195, CROWN_R - 0.0040, 0.001), half(-0.0185, 0.0160, 0.004), half(0.0060, 0.0160, 0.002), half(0.0070, 0.0100, 0.001), half(0.0070, 0.0, 0.0),
-    ];
-    lathe(m, s.with(M::AluminumMachined), across(low, 0.0), &fillet(&carrier, 2, false), ROUND);
-
-    let teeth = DROP_TEETH.map(|n| n as u32);
-    let (from, to) = (v2(low.y, low.z), v2(high.y, high.z));
-    let md = 2.0 * from.distance(to) / (teeth[0] + teeth[1]) as f32;
-    let turn = mesh_turn(0.0, teeth[0], to - from, teeth[1]);
-    for (i, side) in [1.0f32, -1.0].into_iter().enumerate() {
-        let gear = |m: &mut MeshBuffer, part: PartId, p: Vec3, n: u32, turn: f32| {
-            let s = Surf::new(BODY, part);
-            let r = n as f32 * md * 0.5;
-            let f = across(p, DROP_X * side - DROP_W);
-            let from = m.vertices.len();
-            extrude(m, s, f * Mat4::from_rotation_z(turn), &toothed(n as usize, r - 1.22 * md, r + 0.92 * md, 0.285, 0.095), &[circle(Vec2::ZERO, r - 3.2 * md, 48)], 2.0 * DROP_W, 0.0004);
-            grind_teeth(m, from, f);
-            let web = r - 3.2 * md + 0.0004;
-            let holes: Vec<Vec<Vec2>> = (0..6).map(|k| circle(Vec2::from_angle(k as f32 / 6.0 * TAU) * (web + 0.014) * 0.5, (web - 0.014) * 0.30, 20)).collect();
-            extrude(m, s, shift(f, 0.0, 0.0, 0.0015), &circle(Vec2::ZERO, web, 48), &holes, 2.0 * DROP_W - 0.0030, 0.0004);
-        };
-        let shaft = PartId::RearFinalDrive.nth(1 + i);
-        gear(m, shaft, low, teeth[0], 0.0);
-        // The side shaft starts at the carrier, which reaches further out on the right.
-        let start = if side > 0.0 { 0.0076 } else { 0.0426 };
-        let f = frame(low.with_x(start * side), Vec3::X * side, Vec3::Y);
-        pin(m, Surf::new(M::SteelDark, shaft), f, 0.0095, DROP_X + DROP_W + 0.0006 - start, 0.0008, 32);
-
-        let axle = PartId::RearFinalDrive.nth(3 + i);
-        gear(m, axle, high, teeth[1], turn);
-        let f = frame(high.with_x((DROP_X - DROP_W - 0.0006) * side), Vec3::X * side, Vec3::Y);
-        pin(m, Surf::new(M::SteelDark, axle), f, 0.0140, high.x - 0.0024 - (DROP_X - DROP_W - 0.0006), 0.0008, 32);
-
-        // The housing of the driveshaft's inner joint turns with the axle; the shaft leaves it at an angle.
-        crate::suspension::joint_housing(m, Surf::new(M::SteelDark, axle), frame(high.with_x(high.x * side), Vec3::X * side, Vec3::Y), 0.0430);
-    }
-}
-
-/// One flank of the final drive's case, after photographs of the loose part: a round casting about the output, a scalloped
-/// cover with eight bolts on its face, two eyes on webs, an oil plug and a type plate. The real case is one piece right across;
-/// here the block fills its middle.
-fn drop_case(m: &mut MeshBuffer, side: f32) {
-    let s = Surf::new(M::AluminumCast, PartId::EngineCasing);
-    let zinc = s.with(M::HardwareZinc);
-    let (low, high) = (REAR_FINAL_DRIVE, REAR.halfshaft_inboard);
-    // Local X forward on the left, backward on the right, so that both cases face outwards.
-    let f = frame(Vec3::X * 0.0980 * side, Vec3::X * side, Vec3::Y);
-    let local = |z: f32, y: f32| v2(-z * side, y);
-    let out = local(high.z, high.y);
-    let at = |p: Vec2, z: f32| shift(f, p.x, p.y, z);
-    // Middle of the round case, a little below the output, and the depth of its face and of the cover's.
-    let drum = local(high.z, 0.2840);
-    let (face, cover, hub) = (0.0358, 0.0394, 0.0406);
-    // The gears run just under the face. The wide part starts outside the cylinder liners, its foot on the block.
-    let wide = 0.0200;
-    let nose = (local(low.z, low.y), 0.0475);
-    extrude(m, s, shift(f, 0.0, 0.0, wide), &hull(&[(drum, 0.1040), nose], 96), &[], face - wide, 0.0060);
-    extrude(m, s, f, &hull(&[(out, 0.0675), nose], 72), &[], wide + 0.0020, 0.0008);
-    // Cast ribs run over the edge of the face.
-    for k in 0..11 {
-        let a = 0.30 + 0.13 * k as f32;
-        let q = drum + Vec2::from_angle(if side > 0.0 { a } else { PI - a }) * 0.0930;
-        let turn = Mat4::from_rotation_z(if side > 0.0 { a } else { PI - a });
-        bevel_box(m, s, at(q, face - 0.0050) * turn, Vec3::new(0.0200, 0.0026, 0.0136), 0.0010);
-    }
-    // Cover: a disc with a lug round each bolt, its machined hub and the shaft's seal.
-    let lugs = 8;
-    let edge: Vec<Vec2> = (0..160)
-        .map(|i| {
-            let a = i as f32 / 160.0 * TAU;
-            let near = (a * lugs as f32 / TAU).rem_euclid(1.0) - 0.5;
-            let lug = (1.0 - (near / 0.27).powi(2)).max(0.0).sqrt();
-            out + Vec2::from_angle(a) * (0.0635 + 0.0115 * lug)
-        })
-        .collect();
-    extrude(m, s, shift(f, 0.0, 0.0, face - 0.0006), &edge, &[], cover - face + 0.0006, 0.0014);
-    for k in 0..lugs {
-        let q = out + Vec2::from_angle((k as f32 + 0.5) / lugs as f32 * TAU) * 0.0660;
-        hex_bolt(m, zinc, at(q, cover), 0.0072, true);
-    }
-    let seal = [(v2(0.0200, cover - 0.0006), 0.0), (v2(0.0480, cover - 0.0006), 0.0), (v2(0.0480, hub), 0.0010), (v2(0.0400, hub), 0.0006), (v2(0.0390, hub - 0.0014), 0.0006), (v2(0.0200, hub - 0.0014), 0.0004), (v2(0.0200, cover - 0.0006), 0.0)];
-    lathe(m, s.with(M::AluminumMachined), at(out, 0.0), &fillet(&seal, 2, false), ROUND);
-    let lip = [(v2(0.0146, cover - 0.0006), 0.0), (v2(0.0204, cover - 0.0006), 0.0), (v2(0.0204, hub - 0.0008), 0.0006), (v2(0.0146, hub - 0.0008), 0.0006), (v2(0.0146, cover - 0.0006), 0.0)];
-    lathe(m, s.with(M::HoseRubber), at(out, 0.0), &fillet(&lip, 2, false), ROUND);
-    // Eyes for the bolts to the block, each on an arm with a web. The feet stay off the upper gear inside.
-    for (z, y, foot) in [(-1.1550, 0.3700, local(-1.1876, 0.3467)), (-1.3460, 0.3700, local(-1.3124, 0.3467))] {
-        let eye = local(z, y);
-        extrude(m, s, shift(f, 0.0, 0.0, wide + 0.0010), &hull(&[(eye, 0.0105), (foot, 0.0120)], 40), &[], 0.0090, 0.0020);
-        pin(m, s, at(eye, wide), 0.0130, 0.0160, 0.0016, density::round(32));
-        hex_bolt(m, zinc, at(eye, wide + 0.0160), 0.0084, true);
-    }
-    // Oil plug on its boss, and the plate riveted to the back of the left case.
-    let plug = local(-1.3180, 0.2230);
-    pin(m, s, at(plug, face - 0.0010), 0.0150, 0.0040, 0.0012, density::round(36));
-    socket_bolt(m, zinc, at(plug, face + 0.0030), 0.0074);
-    if side > 0.0 {
-        let back = frame(Vec3::new(0.1256, 0.2840, high.z - 0.1038), -Vec3::Z, Vec3::Y);
-        extrude(m, s.with(M::AluminumMachined), back, &rect(0.0080, 0.0400, 0.0008), &[], 0.0008, 0.0002);
-        for [x, y] in [[0.0, 0.0178], [0.0, -0.0178]] {
-            pin(m, zinc, shift(back, x, y, 0.0006), 0.0013, 0.0010, 0.0003, 10);
-        }
-    }
 }
 
 /// Crown wheel, carrier and flange stubs inside the case of the front differential.

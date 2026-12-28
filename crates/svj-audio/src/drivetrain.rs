@@ -3,7 +3,7 @@
 use crate::dsp::*;
 use crate::gas::GasInput;
 use core::f32::consts::{PI, TAU};
-use svj_core::{dims, gearbox, ControlState};
+use svj_core::{dims, gearbox, lift, ControlState};
 
 const TICK: u32 = 16;
 /// Crank, flywheel and clutch cover, kg m².
@@ -11,8 +11,16 @@ const J_ENGINE: f32 = 0.28;
 /// Clutch discs and gearbox input side, kg m².
 const J_INPUT: f32 = 0.030;
 const CAR_MASS: f32 = 1700.0;
+/// The four wheels with tyres, discs and drive shafts, kg m².
+const J_WHEELS: f32 = 7.0;
 /// Whole car referred to the rear wheel, kg m².
-const J_CAR: f32 = CAR_MASS * dims::REAR_TIRE_RADIUS * dims::REAR_TIRE_RADIUS + 7.0;
+const J_CAR: f32 = CAR_MASS * dims::REAR_TIRE_RADIUS * dims::REAR_TIRE_RADIUS + J_WHEELS;
+/// What slows wheels that hang free: seals and oil, Nm at the wheels, and the air they stir, Nm s².
+const FREE_DRAG: (f32, f32) = (18.0, 0.0009);
+/// With the wheels free the clutch rests at its bite: 30 Nm are enough to take them along at idle.
+const CREEP: f32 = 0.020;
+/// It gives way when several fast shifts at idle pull the revs down this far, before the engine stalls.
+const CREEP_LETS_GO: (f32, f32) = (400.0, 650.0);
 /// Sprung mass about the roll axis near the ground: 1,480 kg, radius of gyration 0.62 m.
 const J_ROLL: f32 = 570.0;
 /// Springs, bars and tyres of both axles: 3,000 Nm per degree, about 1.9 degrees of roll at 1 g.
@@ -57,6 +65,8 @@ struct Shift {
     to: i32,
     t: f32,
     swapped: bool,
+    /// Into reverse or out of it: that is done with the key on the console.
+    by_key: bool,
 }
 
 /// The shift as the rods show it. For the picture only: unlike `Shift` it also takes the gear out when the engine stops, and
@@ -192,6 +202,8 @@ pub struct Drivetrain {
     omega_wheel: f32,
     twist: f32,
     pub gear: i32,
+    /// The studio's lift holds the car up, and the engine turns nothing but the wheels.
+    free: bool,
     shift: Option<Shift>,
     clutch: f32,
     seen: [u32; 3],
@@ -272,6 +284,7 @@ impl Drivetrain {
             omega_wheel: 0.0,
             twist: 0.0,
             gear: 0,
+            free: false,
             shift: None,
             clutch: 0.0,
             seen: [0; 3],
@@ -344,8 +357,13 @@ impl Drivetrain {
     }
 
     /// 0..1 progress of the shift in hand, 1 when idle.
-    pub fn shift_progress(&self, control: &ControlState) -> f32 {
+    fn progress(&self, control: &ControlState) -> f32 {
         self.shift.map_or(1.0, |s| (s.t / Self::shift_time(s.kind, control)).min(1.0))
+    }
+
+    /// The same as everybody sees it. The paddles swing with this, so it rests while the key R is at work.
+    pub fn shift_progress(&self, control: &ControlState) -> f32 {
+        if self.shift.is_some_and(|s| s.by_key) { 1.0 } else { self.progress(control) }
     }
 
     fn mode(control: &ControlState) -> &'static ModeTraits {
@@ -375,7 +393,7 @@ impl Drivetrain {
     }
 
     fn begin_shift(&mut self, kind: ShiftKind, to: i32, events: &mut Events) {
-        self.shift = Some(Shift { kind, to, t: 0.0, swapped: false });
+        self.shift = Some(Shift { kind, to, t: 0.0, swapped: false, by_key: to == -1 || self.gear == -1 });
         events.shift_started = kind != ShiftKind::Select;
     }
 
@@ -404,7 +422,12 @@ impl Drivetrain {
         }
         let wheel_rpm = self.omega_wheel * RPM;
         let safe = |g: i32| (wheel_rpm * Self::ratio(g)).abs() < dims::FUEL_CUT_RPM - 100.0;
-        if up && self.gear < 7 {
+        if up && down {
+            // Both paddles at once: neutral, as in the car.
+            if self.gear != 0 {
+                self.begin_shift(ShiftKind::Select, 0, events);
+            }
+        } else if up && self.gear < 7 {
             let to = self.gear + 1;
             let kind = if self.gear <= 0 { ShiftKind::Select } else { ShiftKind::Up };
             // Never select a gear that would over-rev, or first while rolling backwards.
@@ -413,14 +436,15 @@ impl Drivetrain {
             }
         } else if down && self.gear > -1 {
             let to = self.gear - 1;
-            let slow = wheel_rpm.abs() < 60.0;
+            // Reverse against wheels that still roll forwards would grind; rolling backwards they are on their way already.
+            let slow = wheel_rpm < 60.0 && safe(to);
             if to >= 1 && safe(to) {
                 self.begin_shift(ShiftKind::Down, to, events);
             } else if to == 0 || (to == -1 && slow) {
                 self.begin_shift(ShiftKind::Select, to, events);
             }
-        } else if self.gear > 1 && wheel_rpm * Self::ratio(self.gear) < 1150.0 {
-            // The robotised box never lets the engine lug.
+        } else if self.gear > 1 && !self.free && wheel_rpm * Self::ratio(self.gear) < 1150.0 {
+            // The robotised box never lets the engine lug. Free wheels are no load.
             self.begin_shift(ShiftKind::Down, self.gear - 1, events);
         }
     }
@@ -430,6 +454,7 @@ impl Drivetrain {
         let mode = Self::mode(control);
         let rpm = self.rpm();
         self.state_time += dt;
+        self.free = lift::at(control.lift[0]).wheels > 0.5 * (lift::RISE - lift::DROOP);
         self.requests(control, events);
 
         let pedal = control.throttle[0].clamp(0.0, 1.0);
@@ -549,7 +574,7 @@ impl Drivetrain {
         } else {
             let launch = ((rpm - 1000.0) / 2600.0).clamp(0.0, 1.0) * smoothstep(0.01, 0.08, pedal);
             let rolling = smoothstep(950.0, 1250.0, synced);
-            launch.max(rolling)
+            launch.max(rolling).max(if self.free { CREEP * smoothstep(CREEP_LETS_GO.0, CREEP_LETS_GO.1, rpm) } else { 0.0 })
         };
         let speed = if target < self.clutch { 0.006 } else { 0.022 };
         self.clutch += tau(speed, 1.0 / dt) * (target - self.clutch);
@@ -625,8 +650,9 @@ impl Drivetrain {
         match s.kind {
             ShiftKind::Select => {}
             ShiftKind::Up => {
-                // Torque goes by cutting most cylinders and firing the rest late.
-                *spark = ((s.t / dt) as u32 * 7) % 40 < 6;
+                // Torque goes by cutting most cylinders and firing the rest late. Below idle there is none to take: one
+                // shift after the other would stall the engine.
+                *spark = ((s.t / dt) as u32 * 7) % 40 < 6 || self.rpm() < dims::IDLE_RPM;
                 *retard = 20.0;
                 // The plenum empties in about 30 ms, so this is heard as well as felt.
             }
@@ -659,7 +685,7 @@ impl Drivetrain {
     fn move_rods(&mut self, dt: f32, control: &ControlState) {
         let to = self.shift.map_or(self.gear, |s| s.to);
         let last = if to == self.rods.to { self.rods } else { RodMove { from: self.rods.now, to, progress: 0.0, now: self.rods.now } };
-        let progress = if self.shift.is_some() { self.shift_progress(control) } else { (last.progress + dt / Self::shift_time(ShiftKind::Select, control)).min(1.0) };
+        let progress = if self.shift.is_some() { self.progress(control) } else { (last.progress + dt / Self::shift_time(ShiftKind::Select, control)).min(1.0) };
         self.rods = RodMove { progress, now: gearbox::rods(last.from, to, progress), ..last };
     }
 
@@ -747,12 +773,12 @@ impl Drivetrain {
 
         let v = self.omega_wheel * dims::REAR_TIRE_RADIUS;
         let moving = (v * 4.0).clamp(-1.0, 1.0);
-        let road = moving * (CAR_MASS * 9.81 * 0.012 + 0.55 * v * v) * dims::REAR_TIRE_RADIUS;
+        let road = moving * if self.free { FREE_DRAG.0 + FREE_DRAG.1 * self.omega_wheel * self.omega_wheel } else { (CAR_MASS * 9.81 * 0.012 + 0.55 * v * v) * dims::REAR_TIRE_RADIUS };
         let dyno = if control.dyno_enabled[0] != 0 { control.dyno_load[0].clamp(0.0, 1.0) * 3200.0 * (v * 0.25).clamp(-1.0, 1.0) } else { 0.0 };
         let brakes = control.brake[0].clamp(0.0, 1.0) * 6500.0 * moving;
         let net = wheel_torque - road - dyno - brakes;
-        self.omega_wheel += dt / J_CAR * net;
-        self.acceleration = net / J_CAR * dims::REAR_TIRE_RADIUS;
+        self.omega_wheel += dt / if self.free { J_WHEELS } else { J_CAR } * net;
+        self.acceleration = if self.free { 0.0 } else { net / J_CAR * dims::REAR_TIRE_RADIUS };
 
         self.omega = (self.omega + dt / J_ENGINE * (self.torque + starter - through)).max(0.0);
         if self.state == EngineState::Off {

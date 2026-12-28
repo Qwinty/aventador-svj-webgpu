@@ -15,6 +15,8 @@ pub const GEAR_TEETH: [[u32; 2]; 8] = [[14, 41], [11, 43], [16, 39], [21, 38], [
 
 /// The pressure plate lifts this far off the discs.
 pub const CLUTCH_LIFT: f32 = 0.0015;
+/// Way of the release bearing and of the fingers it presses, from open to closed, towards the gearbox.
+pub const RELEASE_TRAVEL: f32 = 0.0030;
 
 /// Valve stems lean this far from the bore axis.
 pub const VALVE_ANGLE: f32 = 0.20;
@@ -67,6 +69,9 @@ pub fn engine(s: &AudioStateSnapshot, mut set: impl FnMut(PartId, Mat4)) {
     set(PartId::ClutchDiscs, mounts * about_z(hp::INPUT_SHAFT, input));
     let press = Mat4::from_translation(Vec3::NEG_Z * (s.clutch[0].clamp(0.0, 1.0) * CLUTCH_LIFT));
     set(PartId::ClutchPlate, spin * press);
+    let release = Mat4::from_translation(Vec3::Z * (s.clutch[0].clamp(0.0, 1.0) * RELEASE_TRAVEL));
+    set(PartId::ClutchRelease, mounts * release);
+    set(PartId::ClutchFingers, spin * release);
     for i in 0..4 {
         set(PartId::Camshaft.nth(i), mounts * rotate_about(cam_axis(i), Vec3::Z, theta * 0.5));
     }

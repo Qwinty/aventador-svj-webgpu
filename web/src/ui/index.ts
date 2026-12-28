@@ -3,7 +3,7 @@ import './ui.css';
 import type { App, CreateUi, FloorPreset, LightName, PaintPreset } from '../contracts';
 import { HOTSPOTS } from '../generated/abi';
 import { ALA, controlsOf, NOT_HERE, type AlaState, type Controls, type PanelName } from '../interaction/controls';
-import { VIEWS, type ViewName } from '../interaction/director';
+import { UNITS, VIEWS, type UnitName, type ViewName } from '../interaction/director';
 import { FACTS } from '../interaction/facts';
 import { FLOORS, KEYS, PAINTS, SEE_INSIDE } from '../interaction/keys';
 import { LIGHTS } from '../interaction/relight';
@@ -60,6 +60,7 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
   const hood = toggle('Front trunk', () => controls.toggle('hood'));
   const deck = toggle('Engine cover', () => controls.toggle('deck'));
   const cover = toggle('Start button cover', () => controls.toggle('cover'));
+  const lift = toggle('Lift', () => controls.setLift(!controls.lift.up));
   const headlights = toggle('Headlights', () => controls.setHeadlights(!controls.headlights));
   const ala = choice<AlaState>('ala', 'ALA flaps', entries(ALA).map(([k, v]) => [k, v.label] as const), (value) => controls.setAla(value), 'list');
 
@@ -75,7 +76,12 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
     inside.node.firstElementChild!.append(h('small', {}, `Not${NOT_HERE.slice(3)}`));
   }
   const slow = toggle('Slow motion', () => controls.setSlowMotion(!app.slowMotion.on));
-  const airflow = toggle('Airflow', () => { app.setView({ airflow: !app.view.airflow }); controls.changed(); });
+  const units = h('div', { class: 'views' }, ...entries(UNITS).map(([name, { label }]) => {
+    const button = h('button', { type: 'button', class: 'fact' }, label);
+    button.onclick = () => controls.showUnit(name as UnitName);
+    return button;
+  }));
+  const airflow = toggle('Airflow', () => controls.setAirflow(!app.view.airflow));
   const facts = h('div', { class: 'facts' }, h('h3', {}, 'Go to'), ...HOTSPOTS.map(({ key }) => {
     const button = h('button', { type: 'button', class: 'fact', 'data-fact': key }, FACTS[key].title);
     button.onclick = () => controls.visitFact(key);
@@ -109,8 +115,9 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
     },
     body: {
       tab: 'Body',
-      body: [pairs(headlights.node, doorL.node, doorR.node, hood.node, deck.node, cover.node), titled('ALA flaps', ala.node)],
+      body: [pairs(lift.node, headlights.node, doorL.node, doorR.node, hood.node, deck.node, cover.node), titled('ALA flaps', ala.node)],
       sync() {
+        lift.set(controls.lift.up);
         headlights.set(controls.headlights);
         doorL.set(openings.isOpen('doorL'));
         doorR.set(openings.isOpen('doorR'));
@@ -122,7 +129,7 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
     },
     inspect: {
       tab: 'Inspect',
-      body: [pairs(inspect.node, mechanics.node, inside.node, slow.node, tub.node, ...(app.seesInside ? [airflow.node] : [])), facts],
+      body: [pairs(inspect.node, mechanics.node, inside.node, slow.node, tub.node, ...(app.seesInside ? [airflow.node] : [])), titled('Show', units), facts],
       sync() {
         inspect.set(app.inspect);
         mechanics.set(controls.bodyOff);
@@ -132,6 +139,7 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
         slow.set(app.slowMotion.on);
         for (const { node } of [inside, tub, slow]) present(node, controls.bodyOff);
         airflow.set(app.view.airflow);
+        present(airflow.node, !controls.bodyOff && !controls.lift.up);
         // Hidden with the page they stay, or the panel would come back without them.
         present(facts, app.inspect || controls.inside);
       },
@@ -166,6 +174,7 @@ function panels(app: App, controls: Controls, root: HTMLElement): Partial<Record
             h('dt', {}, k.shown!), h('dd', {}, k.codes.includes(SEE_INSIDE) && !app.seesInside ? `${k.does!}: ${NOT_HERE}` : k.does!)])),
         ]),
         h('p', { class: 'note' }, 'Point at a door, a lid, the wing or the red start cover, and its button appears.'),
+        h('p', { class: 'note' }, 'Drag with the right button, or with Shift held, to move the picture. A double-click brings the car back to the middle.'),
       ],
     },
   };

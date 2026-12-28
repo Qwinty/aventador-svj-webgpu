@@ -39,6 +39,7 @@ import shadowMemory from '../shaders/shadow_memory.wgsl?raw';
 import temporal from '../shaders/temporal.wgsl?raw';
 import vapour from '../shaders/vapour.wgsl?raw';
 import visibility from '../shaders/visibility.wgsl?raw';
+import wheelBlur from '../shaders/wheel_blur.wgsl?raw';
 
 const core = [abi, common, lights, floor, bvh, headlamps, flameLight, screenLight, materials, layers, paneField];
 const MODULES = {
@@ -62,6 +63,7 @@ const MODULES = {
   present: [abi, common, present],
   flare: [...core, stackOwn, flare],
   vapour: [abi, common, lights, floor, flameLight, vapour, flame],
+  wheelBlur: [wheelBlur],
 };
 
 export const SOURCES = Object.keys(MODULES) as (keyof typeof MODULES)[];

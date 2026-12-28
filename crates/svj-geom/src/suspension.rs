@@ -34,6 +34,7 @@ pub fn build(m: &mut MeshBuffer) {
         damper(&mut c, &h, SPRING_SEAT_BODY[axle]);
         halfshaft(&mut c, &h, linkage::outer_joint(axle * 2));
         sensor_lead(&mut c, &h, front);
+        crate::brake_lines::hose(&mut c, &h, front);
         for side in 0..2 {
             place(m, &c, axle * 2 + side);
             damper_print(m, &h, axle * 2 + side);
@@ -46,6 +47,9 @@ pub fn build(m: &mut MeshBuffer) {
     crate::steering::build(&mut shaft);
     drop_buried(&mut shaft);
     m.append(&shaft, Mat4::IDENTITY);
+    let mut lines = MeshBuffer::default();
+    crate::brake_lines::build(&mut lines);
+    m.append(&lines, Mat4::IDENTITY);
 }
 
 /// Append a left-hand corner mesh for `corner`: parts that exist per corner move to their index,
@@ -192,12 +196,14 @@ fn sensor_lead(m: &mut MeshBuffer, h: &CornerHardpoints, front: bool) {
     let kingpin = (ball - h.lower_ball).normalize();
     let cap = ball + kingpin * 0.0230;
     let loop_ = [
-        q + v(-0.004, 0.016, 0.014 * dz), q + v(-0.014, 0.032, 0.022 * dz), ball + v(0.028, -0.026, 0.0450 * dz), ball + v(0.013, 0.008, 0.0410 * dz), ball + v(0.008, 0.036, 0.0280 * dz),
-        cap + v(0.002, 0.0240, 0.0080 * dz), cap + kingpin * 0.0120, cap + kingpin * 0.0006,
+        q + v(-0.004, 0.016, 0.014 * dz), q + v(-0.014, 0.032, 0.022 * dz), ball + v(0.028, -0.026, 0.0450 * dz), ball + v(0.013, 0.018, 0.0430 * dz), ball + v(0.008, 0.0480, 0.0320 * dz),
+        cap + v(0.002, 0.0350, 0.0100 * dz), cap + kingpin * 0.0200, cap + kingpin * 0.0006,
     ];
     cable(m, PartId::Upright, &spline(&loop_, 7));
     let arm = PartId::UpperWishbone;
-    ring(m, on(arm, M::HoseRubber), axis(cap - kingpin * 0.0004, kingpin), 0.0078, 0.0108, 0.0062, 0.0008, density::round(24));
+    // The brake's hose ends in the same cup.
+    let cup = crate::brake_lines::CUP;
+    ring(m, on(arm, M::HoseRubber), axis(cap - kingpin * 0.0004, kingpin), cup[0], cup[1], cup[2], 0.0008, density::round(32));
 
     // Along the channel of the leg, under a clip, and off it to the pivot axis.
     let p = h.upper_inboard[leg];
@@ -206,7 +212,7 @@ fn sensor_lead(m: &mut MeshBuffer, h: &CornerHardpoints, front: bool) {
     let path = wishbone_leg(ball, p, mid);
     let n = path.len() - 1;
     let lie = |t: f32| path[(t * n as f32).round() as usize] + Vec3::Y * (0.0045 * (1.10 - 0.15 * (t * PI).sin()) + R);
-    let mut run = vec![cap + along * 0.0094 + Vec3::Y * 0.0030, cap + along * 0.0200 + Vec3::Y * 0.0036, cap + along * 0.0330 - Vec3::Y * 0.0040];
+    let mut run = vec![cap + along * (cup[1] - 0.0014) + Vec3::Y * 0.0036, cap + along * 0.0270 + Vec3::Y * 0.0036, cap + along * 0.0370 - Vec3::Y * 0.0040];
     run.extend([0.26, 0.36, 0.46, 0.56, 0.66, 0.74].map(lie));
     let end = p - out * 0.0490;
     run.extend([p.lerp(end, 0.55) + v(0.0500, 0.0165, 0.0), end + v(0.0270, 0.0060, 0.0), end + v(0.0140, 0.0, 0.0), end]);
@@ -259,7 +265,7 @@ fn b_mount(front: bool) -> f32 {
 
 /// Centre line of a wishbone's leg. The legs leave the ball joint close together and bow outwards
 /// to the bushes.
-fn wishbone_leg(ball: Vec3, p: Vec3, mid: Vec3) -> Vec<Vec3> {
+pub fn wishbone_leg(ball: Vec3, p: Vec3, mid: Vec3) -> Vec<Vec3> {
     let out = (p - mid).normalize();
     let bow = ball.lerp(p, 0.55) + out * 0.020;
     let end = p + (bow - p).normalize() * 0.018;
@@ -1036,7 +1042,8 @@ fn steering_lines(m: &mut MeshBuffer) {
         let (i, j, end) = (after(-0.6000), after(0.9000), line.len() - 1);
         let along = |k: usize| (line[(k + 1).min(end)] - line[k - 1]).normalize();
         tube(m, s, &line[..=i], LINE_R, 8);
-        tube(m, s.with(M::AluminumMachined), &line[i..=j], LINE_R - 0.0008, 8);
+        // Coated steel: bare metal as thin as this shows the hall's lamps as a glowing line.
+        tube(m, s.with(M::SatinBlackPlastic), &line[i..=j], LINE_R - 0.0008, 8);
         tube(m, s, &line[j..], LINE_R, 8);
         for k in [i, j] {
             ferrule(m, s, line[k] - along(k) * 0.0100, along(k));

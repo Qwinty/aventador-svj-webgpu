@@ -53,6 +53,18 @@ function pivotOf(eye: Vec3, target: Vec3): Vec3 {
   return pivot;
 }
 
+/** The room for the point the camera turns about: by hand it stays near the car and above the floor. */
+const ROOM: readonly [Vec3, Vec3] = [[-1.4, 0.05, -2.7], [1.4, 1.5, 2.8]];
+/** Where that point comes when the picture is moved by so many pixels of a window `height` pixels high. The car follows the hand. */
+export function shifted(point: Vec3, { yaw, pitch, distance, fovYDeg }: Omit<Orbit, 'target'>, dx: number, dy: number, height: number): Vec3 {
+  const k = (2 * Math.tan((fovYDeg * Math.PI) / 360) * distance) / height;
+  const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const up = [-Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch), -Math.sin(pitch) * Math.cos(yaw)];
+  const [lo, hi] = ROOM;
+  // Who starts outside of it is not pulled in.
+  return point.map((v, i) => clamp(v + (up[i] * dy - right[i] * dx) * k, Math.min(lo[i], v), Math.max(hi[i], v))) as Vec3;
+}
+
 const toList = (o: Orbit): number[] => [o.yaw, o.pitch, o.distance, o.fovYDeg, ...o.target];
 const toOrbit = ([yaw, pitch, distance, fovYDeg, x, y, z]: number[]): Orbit => ({ yaw, pitch, distance, fovYDeg, target: [x, y, z] });
 
@@ -66,6 +78,8 @@ export class OrbitCamera {
   private speed: number[] = toList(this.now).map(() => 0);
   /** Set while a fixed camera (capture, cockpit seat) overrides the orbit. */
   private fixed: CameraState | null = null;
+  /** The point it turned about when it came to the view, before a hand moved it. */
+  private centre: Vec3 = this.goal.target;
   /** performance.now() of the last visible movement. */
   lastMoved = 0;
 
@@ -84,9 +98,10 @@ export class OrbitCamera {
   }
 
   /** To another view, starting and ending softly: at full speed from the first frame on nothing of the picture before
-   * could be used again, and the raw one would show. */
-  glideTo(p: Seen): void {
+   * could be used again, and the raw one would show. `home`: `recentre` leads back to it. */
+  glideTo(p: Seen, home = true): void {
     this.flyTo(p);
+    if (home) this.centre = this.goal.target;
     const goal = toList(this.goal);
     this.flight = { t: 0, away: toList(this.now).map((v, i) => v - goal[i]), speed: this.speed };
     this.now = structuredClone(this.goal);
@@ -109,6 +124,32 @@ export class OrbitCamera {
     this.now = this.shown;
     const { yaw, pitch, distance } = this.now;
     this.goal = { ...this.now, yaw: yaw + round, pitch: clamp(pitch + up, ...PITCH), distance: clamp(distance * times, ...DISTANCE) };
+  }
+
+  /** Moves the picture by so many pixels, without turning. */
+  pan(dx: number, dy: number, height: number): void {
+    this.goal.target = shifted(this.goal.target, this.goal, dx, dy, height);
+  }
+
+  /** Two fingers: from `from`, the camera when the second one landed, so many times as near and moved by so many pixels. */
+  pinch(from: CameraState, nearer: number, dx: number, dy: number, height: number): void {
+    this.flyTo(from);
+    const { goal } = this;
+    goal.distance = clamp(goal.distance / nearer, ...DISTANCE);
+    goal.target = shifted(goal.target, goal, dx, dy, height);
+  }
+
+  /** Moved aside by hand. */
+  get panned(): boolean { return Math.hypot(...this.goal.target.map((v, i) => v - this.centre[i])) > 0.02; }
+  /** Back to the middle, from the same side and as near as now. */
+  recentre(): void {
+    this.goal.target = this.centre;
+  }
+
+  /** The car under it went up or down by this much, and it goes along with a part of that. */
+  carry(by: number, share: number): void {
+    for (const orbit of new Set([this.goal, this.now, this.shown])) orbit.target = [orbit.target[0], orbit.target[1] + by * share, orbit.target[2]];
+    this.centre = [this.centre[0], this.centre[1] + by * share, this.centre[2]];
   }
 
   /** On a way the page chose, to a view somebody asked for. */

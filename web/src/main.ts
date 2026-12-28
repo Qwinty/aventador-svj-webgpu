@@ -10,7 +10,7 @@ import type { App, FrameInput, RenderMode, ViewSettings } from './contracts';
 import { depart, hallFor } from './departure';
 import { setupOf } from './gpu/lights';
 import { SlowMotion } from './slow';
-import { BuildGroup, PartId, type BuildGroupName } from './generated/abi';
+import { BuildGroup, PartId, SnapshotField, type BuildGroupName } from './generated/abi';
 import { Pace } from './geometry/improve';
 import { buildGeometry, geometryFinished, INSIDE, type BuiltScene } from './geometry/store';
 import { createRenderer, type PageRenderer } from './gpu';
@@ -21,7 +21,6 @@ import { createInteraction } from './interaction';
 import { controlsOf } from './interaction/controls';
 import { Focus } from './interaction/focus';
 import { askedBy, goTo } from './interaction/link';
-import { SHIFT_LENS } from './interaction/shift';
 import { Dawn } from './interaction/dawn';
 import { CLOSE, fromLines, fromTheDark, playArrival, ROOMY, seenBefore, type Arriving } from './interaction/arrival';
 import { rememberedLight } from './interaction/relight';
@@ -35,6 +34,7 @@ import { ABSENT, looked, Losses, orNone, unlessLost } from './lost';
 import { chooseRenderer, metBefore, SMALL_GROUPS } from './small/choose';
 import type { SmallMesh } from './small/thin';
 import { SharedState } from './shared';
+import { Turning } from './turning';
 import { createUi } from './ui';
 import { openGate } from './ui/gate';
 import { covered } from './ui/start';
@@ -115,9 +115,6 @@ async function main() {
   const lightIsUp = dawn ? dawn.up : Promise.resolve();
   /** The closed car is there, all of it: what the start screen waits for. */
   const whole = Promise.withResolvers<void>();
-  // Early, while there is nothing to click yet. A failure shows when the sound is asked for, which also tries again.
-  // It stops the page for up to a second, so on a first visit the lines begin before; on a repeat visit the car is there too soon.
-  if (!harness && !prepare) void (returning ? Promise.resolve() : loading?.seen ?? whole.promise).then(() => audio.prepare()).catch(() => {});
   const solver = module.then(createPoseSolver);
   const canvas = el<HTMLCanvasElement>('view');
   const light = harness ? 'blades' : rememberedLight();
@@ -154,6 +151,11 @@ async function main() {
 
   // Now that the workers are on their way.
   const gpu = chosen && Gpu.create(chosen.card(), !isSmall);
+  // Early, while there is nothing to click yet. A failure shows when the sound is asked for, which also tries again.
+  // It may stop the page for a moment, so on a first visit the lines begin before; on a repeat visit the car is there too soon.
+  // Not before the graphics card has answered: until then the browser stops the page for 0.1 s to load any sound.
+  if (!harness && !prepare) void (returning ? gpu : loading?.seen ?? whole.promise)?.then(() => audio.prepare()).catch(() => {});
+  void gpu?.then((card) => { card.onCompiled = (label) => way?.came(label); }, () => { /* told where it is awaited */ });
   const losses = new Losses(store(() => sessionStorage));
   /** The graphics card has stopped for good, or once too often. */
   let isOver = false;
@@ -218,6 +220,7 @@ async function main() {
   };
 
   const slowMotion = new SlowMotion();
+  const wheels = new Turning();
   const inside = new Inside(groups.includes('cutaway') ? whole3d : null, () => renderer);
   const buildInput = (mode: RenderMode, dt: number, timeS: number): FrameInput => {
     const cam = app.camera.update(dt);
@@ -228,6 +231,7 @@ async function main() {
     shared.setControl('xray', view.body?.inside ?? 0);
     const state = shared.refresh();
     slowMotion.apply(state, dt);
+    const turning = wheels.read([...new Float32Array(state.buffer, SnapshotField.wheel_angle.at * 4, SnapshotField.wheel_angle.n)], dt);
     const pose = solvePose(state, slowMotion.shift);
     const presence = depart(pose, view.body);
     // A lamp goes out before it leaves.
@@ -236,6 +240,7 @@ async function main() {
       mode,
       camera: cam,
       pose,
+      turning,
       view: presence ? { ...view, hall: hallFor(view.hall, view.body, setupOf(view).bare), headlights: view.headlights * lit(PartId.LampStatic) } : view,
       presence,
       live: {
@@ -330,6 +335,7 @@ async function main() {
   const arrived = new Promise<void>((resolve) => { app.onFrame(() => { if (!view.hall) resolve(); }); });
   Promise.all([renderer.complete, arrived]).then(() => improve(pace.late, (tree) => renderer.improve(tree))).then(() => {
     isImproving = false;
+    renderer.settle?.();
     picture!.improved();
   }).catch((error: unknown) => console.error(error));
 
@@ -371,6 +377,7 @@ async function main() {
       if (view.winter) await unlessLost(drawnAnew.prepareWinter(), next);
       else controlsOf(app).forgetWinter();
       renderer = drawnAnew;
+      if (!isImproving) renderer.settle?.();
       picture!.lower();
       renderer.resize(canvas.width, canvas.height);
       void awaitComplete(renderer);
@@ -453,7 +460,7 @@ async function main() {
     for (const callback of readyCallbacks) callback(input);
     if (focus) {
       const on = picture!.stills && picture!.settings.lensBlur && view.hall === undefined && complete && renderer.lensReady === true;
-      focus.update({ on, camera: input.camera, aspect: canvas.width / canvas.height, dt, moved: Math.max(app.camera.lastMoved, poseMoved), plain: plain.matches, hold: slowMotion.shift && SHIFT_LENS });
+      focus.update({ on, camera: input.camera, aspect: canvas.width / canvas.height, dt, moved: Math.max(app.camera.lastMoved, poseMoved), plain: plain.matches, hold: controlsOf(app).shiftLens });
       input.view = { ...input.view, lens: focus.lens };
     }
     // One sample at a time: hover and click rays wait behind queued ones, and a sample takes 80 to 360 ms.

@@ -1,6 +1,6 @@
 // Moves the camera: presets, the driver's seat, keyboard and pinch. Orbiting by drag and wheel zoom
 // belong to OrbitCamera; everything here goes through its public glideTo / flyTo / setFixed / update.
-import { centred, DISTANCE, FLIGHT_S, type OrbitCamera } from '../camera';
+import { centred, FLIGHT_S, type OrbitCamera } from '../camera';
 import type { CameraState, Vec3 } from '../contracts';
 import { CAMERAS } from '../generated/abi';
 import { look, seatEye, slideOver, smooth, wayIn, type Gaze, type Side, type View, type Walk } from './entry';
@@ -27,6 +27,15 @@ export const VIEWS = {
   passenger: { label: 'Passenger seat', view: null },
 } as const satisfies Record<string, { label: string; view: View | null; upright?: View }>;
 export type ViewName = keyof typeof VIEWS;
+
+/** The mechanics by themselves, with body and tub out of the way, from the car's left: the engine behind, the gearbox before it. */
+export const UNITS = {
+  engine: { label: 'Engine', view: { eye: [1.5, 2, -0.1], target: [0, 0.6, -1.15], fovYDeg: 27 } },
+  gearbox: { label: 'Gearbox', view: { eye: [1.85, 0.95, 0.55], target: [0, 0.36, -0.27], fovYDeg: 27 } },
+} as const satisfies Record<string, { label: string; view: View }>;
+export type UnitName = keyof typeof UNITS;
+/** Nearer to the middle of the car than this, metres, one who looked at them has the closed body right before the eye. */
+const AT_THE_BODY = 4;
 
 export const isUpright = () => innerWidth < innerHeight;
 /** From outside; the seats have none. */
@@ -63,6 +72,15 @@ const PACE_CHANGE = 4;
 const CABIN: [Vec3, Vec3] = [[-0.6, 0.45, -0.4], [0.6, 1.06, 0.7]];
 const CABIN_FADE = 0.7;
 
+/** Half the height of the picture at the car, metres: a camera that sees no more than the first goes up with a lifted car, one that
+ *  sees more than the second stays where it is and watches. */
+const GOES_ALONG = [0.5, 1.1] as const;
+function goesAlong({ eye, target, fovYDeg }: View): number {
+  const half = Math.hypot(...eye.map((v, i) => v - target[i])) * Math.tan((fovYDeg * Math.PI) / 360);
+  const [all, none] = GOES_ALONG;
+  return smooth((none - half) / (none - all));
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const doorOf = (side: Side) => (side === 1 ? 'doorL' : 'doorR');
 
@@ -96,8 +114,12 @@ export class Director {
   private thenFly: View | null = null;
   /** The view that `visit` has left. */
   private left: { view: View; name: ViewName | null } | null = null;
+  /** Went to one of `UNITS`, and to no view by name since. */
+  private atUnit = false;
   private held: Vec3 = [0, 0, 0];
   private inCabin = 0;
+  /** How far the lift holds the body up, metres. */
+  private raised = 0;
   /** Field of view before fitting it to the window. */
   private framed = 22;
 
@@ -123,23 +145,54 @@ export class Director {
   get inOrbit(): boolean { return this.seat.phase === 'outside'; }
 
   show(name: ViewName): void {
+    this.atUnit = false;
     if (name === 'seat' || name === 'passenger') this.enter(name === 'seat' ? 1 : -1);
     else {
       if (name === 'engine') this.openings.set('deck', 1);
-      this.flyTo(outside(name)!);
+      this.flyTo(this.standing(name));
     }
     this.current = name;
     this.changed();
   }
 
-  /** Go to an outside view, leaving the cabin first if needed. */
-  flyTo(view: View): void {
+  /** The same view of the car on the lift. */
+  private onLift(view: View): View {
+    const up = this.raised * goesAlong(view);
+    const higher = ([x, y, z]: Vec3): Vec3 => [x, y + up, z];
+    return { ...view, eye: higher(view.eye), target: higher(view.target) };
+  }
+  private standing(name: ViewName): View { return this.onLift(outside(name)!); }
+
+  /** The lift has moved the car. */
+  setRaised(metres: number): void {
+    if (metres === this.raised) return;
+    const by = metres - this.raised;
+    this.raised = metres;
+    if (this.inside) this.place();
+    else if (this.inOrbit) this.camera.carry(by, goesAlong(this.camera.destination));
+  }
+
+  /** Go to a view of the car on the floor from outside, leaving the cabin first if needed. */
+  flyTo(view: View): void { this.goTo(this.onLift(view)); }
+
+  private goTo(view: View): void {
     this.current = null;
     if (this.inOrbit) this.fly(view);
     else {
       this.thenFly = view;
       if (this.seated) this.leave();
     }
+  }
+
+  showUnit(name: UnitName): void {
+    this.flyTo(UNITS[name].view);
+    this.atUnit = true;
+  }
+
+  /** The body comes back: step back from where only its mechanics were in the picture. */
+  makeRoom(): void {
+    if (this.atUnit && this.inOrbit && Math.hypot(...this.camera.destination.eye) < AT_THE_BODY) this.show('front34');
+    this.atUnit = false;
   }
 
   /** To something small for a while, from outside the car; `goBack` returns to the view from before. */
@@ -152,14 +205,14 @@ export class Director {
     if (!this.left) return;
     const { view, name } = this.left;
     this.left = null;
-    this.flyTo(view);
+    this.goTo(view);
     this.current = name;
     this.changed();
   }
 
-  private fly(view: View): void {
+  private fly(view: View, home = true): void {
     this.framed = view.fovYDeg;
-    this.camera.glideTo({ ...view, fovYDeg: this.fit(view.fovYDeg) });
+    this.camera.glideTo({ ...view, fovYDeg: this.fit(view.fovYDeg) }, home);
     if (this.reducedMotion.matches) this.camera.update(100);
   }
 
@@ -189,8 +242,8 @@ export class Director {
     if (this.inOrbit) {
       this.camera.flyTo({ ...now, fovYDeg });
       this.camera.update(100);
-      const named = this.current && outside(this.current);
-      this.fly(named ?? { ...now, fovYDeg: this.framed });
+      const named = this.current && this.standing(this.current);
+      this.fly(named ?? { ...now, fovYDeg: this.framed }, named !== null);
       return;
     }
     const { yaw, pitch } = this.gaze;
@@ -224,15 +277,23 @@ export class Director {
     this.moved();
   }
 
-  /** Pinch: `from` is the camera when the second finger landed. */
-  pinch(from: CameraState, spread: number): void {
+  /** Two fingers, so many pixels from where the second one landed; `from` is the camera of that moment. */
+  pinch(from: CameraState, spread: number, dx: number, dy: number): void {
     if (!this.inOrbit) return this.zoomSeat(1 + (1 / spread - 1) * 0.1);
-    const d = from.eye.map((v, i) => v - from.target[i]);
-    const distance = Math.hypot(...d);
-    const k = clamp(distance / spread, ...DISTANCE) / distance;
-    this.camera.flyTo({ ...from, eye: from.target.map((v, i) => v + d[i] * k) as Vec3 });
+    this.camera.pinch(from, spread, dx, dy, this.canvas.clientHeight);
     this.moved();
   }
+
+  /** Moves the picture. In a seat there is nothing to move: false. */
+  pan(dx: number, dy: number): boolean {
+    if (!this.inOrbit) return false;
+    this.camera.pan(dx, dy, this.canvas.clientHeight);
+    this.moved();
+    return true;
+  }
+
+  /** The car back in the middle, if a hand has moved it. */
+  recentre(): void { if (this.inOrbit && this.camera.panned) this.camera.recentre(); }
 
   /** Dragging in the seat turns the head. True if the seat used it. */
   drag(dx: number, dy: number): boolean {
@@ -313,7 +374,7 @@ export class Director {
   }
 
   private outsideView(): View {
-    if (this.beforeName) this.before = outside(this.beforeName)!;
+    if (this.beforeName) this.before = this.standing(this.beforeName);
     return { ...this.before, fovYDeg: this.fit(this.before.fovYDeg) };
   }
 
@@ -364,7 +425,8 @@ export class Director {
   }
 
   private place(): void {
-    const eye = seatEye(this.side);
+    const [x, y, z] = seatEye(this.side);
+    const eye: Vec3 = [x, y + this.raised, z];
     const d = look(this.yaw, this.pitch);
     this.camera.setFixed({ eye, target: eye.map((v, i) => v + d[i]) as Vec3, up: [0, 1, 0], fovYDeg: this.gaze.fovYDeg });
   }
@@ -392,14 +454,20 @@ export class Director {
       seat.t += seat.rate * dt;
       if (seat.t >= walk.seconds && seat.inwards) this.sit();
       else if (seat.t <= 0 && !seat.inwards) this.stepOut();
-      else this.camera.setFixed(walk.at(clamp(seat.t, 0, walk.seconds)));
+      else {
+        const now = walk.at(clamp(seat.t, 0, walk.seconds));
+        // On the lift the sill is higher: by the door one is up there, too.
+        const up = this.raised * (walk.doorBy === Infinity ? 1 : smooth(seat.t / walk.doorBy));
+        const higher = ([x, y, z]: Vec3): Vec3 => [x, y + up, z];
+        this.camera.setFixed({ ...now, eye: higher(now.eye), target: higher(now.target) });
+      }
     }
   }
 
   /** 0 outside .. 1 with the ears inside, following the eye rather than the button. */
   cabinSound(eye: Vec3, dt: number): number {
     const [lo, hi] = CABIN;
-    const gap = Math.hypot(...eye.map((v, i) => Math.max(lo[i] - v, 0, v - hi[i])));
+    const gap = Math.hypot(...[eye[0], eye[1] - this.raised, eye[2]].map((v, i) => Math.max(lo[i] - v, 0, v - hi[i])));
     const goal = 1 - smooth(gap / CABIN_FADE);
     this.inCabin += clamp(goal - this.inCabin, -3 * dt, 3 * dt);
     return this.inCabin;

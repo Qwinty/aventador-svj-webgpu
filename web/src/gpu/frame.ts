@@ -13,6 +13,7 @@ export const LIGHT_POINTS = 54 + 4 * WHEEL_LAMPS;
 /** Words of `Frame` in common.wgsl before the lights, and before the emission within one. */
 export const LIGHTS_AT = 64;
 export const CABIN_LIGHT_AT = 55;
+export const GEAR_AT = 57;
 export const EMISSION_AT = 12;
 export const JITTER_AT = LIGHTS_AT + (LIGHT_COUNT + WHEEL_LAMPS) * LIGHT_FLOATS;
 export const QUALITY_AT = JITTER_AT + 8;
@@ -27,6 +28,9 @@ export const RIMS_AT = PACE_AT + 4;
 /** `Frame.seats`. */
 export const SEATS_AT = RIMS_AT + 16;
 export const FRAME_WORDS = SEATS_AT + 4;
+
+/** So many pictures long. */
+const SWITCHES = 24;
 
 const ALL_LIT = [1, 1, 1, 1, 1];
 
@@ -48,9 +52,19 @@ export class Lamps {
   /** How much stronger the tubes above the flanks burn for the bare mechanics. */
   private tubes = 1;
   private made = '';
+  private reverse = false;
+  /** Pictures since the reversing lamps went on or out. */
+  private since = SWITCHES;
 
   /** `car`: as for `packLights`. */
   constructor(private readonly car: boolean) {}
+
+  /** `Frame.gear` of the big renderer (the small one begins its picture anew by itself): a quarter beside the gear while the reversing lamps have just gone on or out, so that the picture forgets how they
+   *  looked before (temporal.wgsl). At rest it remembers so long that they would take seconds. */
+  gear(gear: number): number {
+    if (gear < 0 !== this.reverse) [this.reverse, this.since] = [gear < 0, 0];
+    return this.since++ < SWITCHES ? gear + (gear < 0 ? -0.25 : 0.25) : gear;
+  }
 
   /** Says which setup these are. */
   write(w: Float32Array, view: Pick<ViewSettings, 'light' | 'relight' | 'lamps' | 'body' | 'hall'>): string {
@@ -88,7 +102,8 @@ export function writeFrame(w: Float32Array<ArrayBuffer>, { view, live, timeS }: 
   u.set([0, AOVS.indexOf(view.aov), floor, paint, 0], 50);
   w[55] = live.cabinLight;
   w.set([live.rpm, live.gear, live.speedKmh, live.exhaustTempK, live.overrunFlash, live.driveMode, live.engineRunning ? 1 : 0], 56);
-  const light = lamps.write(w, view);
+  // The reversing lamps shine by the table of materials.
+  const light = lamps.write(w, view) + (live.gear < 0 ? ' reversing' : '');
   // Panes, floor and the strips at nose and tail go with these lamps. Without the body its gains are for the mechanics alone (`hallFor`).
   const [over, , , left, right] = (view.body?.gone ? undefined : view.hall) ?? ALL_LIT;
   w[PANES_AT] *= over;

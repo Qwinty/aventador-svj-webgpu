@@ -14,8 +14,8 @@ export class Later<T> {
 
 /** Lets a device compile only so many pipelines at once. All 33 together take every processor thread, and then the page
  * and the browser's sound process stand still for up to 2.5 s; with four threads left over loading takes no longer.
- * Those in LATER wait until the returned function is called. */
-export function compileInTurns(device: GPUDevice, atOnce = Math.max(2, navigator.hardwareConcurrency - 4)): () => void {
+ * Those in LATER wait until the returned function is called. `compiled` hears the label of each one that is done. */
+export function compileInTurns(device: GPUDevice, compiled: (label: string) => void = () => {}, atOnce = Math.max(2, navigator.hardwareConcurrency - 4)): () => void {
   type Turn = { rank: number; compile: () => Promise<void> };
   const waiting: Turn[] = [];
   const later: Turn[] = [];
@@ -32,7 +32,7 @@ export function compileInTurns(device: GPUDevice, atOnce = Math.max(2, navigator
   const inTurn = <D extends GPUObjectDescriptorBase, P>(create: (descriptor: D) => Promise<P>) => (descriptor: D) => new Promise<P>((resolve, reject) => {
     const label = descriptor.label ?? '';
     const rank = LONGEST.includes(label) ? LONGEST.indexOf(label) : LONGEST.length;
-    (first && LATER.has(label) ? later : waiting).push({ rank, compile: () => create.call(device, descriptor).then(resolve, reject) });
+    (first && LATER.has(label) ? later : waiting).push({ rank, compile: () => create.call(device, descriptor).then((made) => { compiled(label); resolve(made); }, reject) });
     // Pipelines asked for in the same breath are sorted before the first one starts.
     queueMicrotask(next);
   });

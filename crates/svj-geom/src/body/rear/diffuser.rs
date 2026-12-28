@@ -1,7 +1,6 @@
 //! Diffuser: strakes, side ducts with their shelves, parking sensors, plate, tow-eye
 //! cover. Positions are triangulated from up to five photographs in the frame of
 //! `tools/shape/solved.json`; everything that touches the floor or the lip is traced onto it.
-use super::super::flank::plates;
 use super::super::solid::{both, polygon};
 use super::super::trace::Trace;
 use super::carbon;
@@ -128,7 +127,7 @@ fn recess(m: &mut MeshBuffer, body: &Trace) {
     let end = |i: usize| p(-outline[i].x * 0.96, foot + (top - foot) * (outline[i].y - lo) / (hi - lo), back);
     let first = m.indices.len();
     let (n, rows) = (outline.len(), 7);
-    // Satin cloth: a gloss ceiling mirrors the plate's red J as a lone red dot.
+    // Satin cloth: a gloss ceiling mirrors the plate.
     grid(m, CARBON.with(M::CarbonTwillSatin), n, rows, true, |i, j| {
         let k = i % n;
         let (a, b) = (rim[k], end(k));
@@ -282,8 +281,9 @@ fn facing(body: &Trace, x: f32, y: f32) -> Vec3 {
     if n.z > 0.0 { -n } else { n }
 }
 
-/// The show plate, solved with camera `G` from `rear34_right_green_a.jpg` to 2 pixels: an Italian rear plate, 486 x 109 mm.
-const PLATE: Vec2 = v2(0.4860, 0.1090);
+/// The number plate: a Swedish personal one, 520 x 110 mm (Maxim, 2026-12-28; the car carried its show plate before). It hangs where the show plate
+/// does in `rear34_right_green_a.jpg`, solved there with camera `G` to 2 pixels.
+const PLATE: Vec2 = v2(0.5200, 0.1100);
 /// Its middle, and how far it leans: it looks a little upwards (at 0 the corners miss by 5 pixels, at 10.5 degrees by 1.5).
 const PLATE_AT: Vec3 = p(0.0, 0.3774, -2.2675);
 const PLATE_LEAN: f32 = 0.1836;
@@ -292,23 +292,63 @@ const PLATE_THICK: f32 = 0.0014;
 const PLATE_BOW: f32 = 0.0020;
 /// How full it is from top to bottom. Flat, it mirrored one even grey; so its top sees the lamp behind the car and its foot the dark below.
 const PLATE_FULL: f32 = 0.0016;
-const PLATE_CORNER: f32 = 0.0055;
-/// Pressed rim as (distance from the edge, height over the field). The photograph's fine line 5 mm inside the edge is its inner slope.
-const PLATE_RIM: [(f32, f32); 11] = [
-    (0.0004, -PLATE_THICK), (0.0, -PLATE_THICK + 0.0004), (0.0, 0.0001), (0.0003, 0.0005), (0.0009, 0.0008), (0.0022, 0.0010), (0.0036, 0.0009),
-    (0.0043, 0.0007), (0.0050, 0.0002), (0.0055, 0.0), (0.0062, -0.0001),
+const PLATE_CORNER: f32 = 0.0085;
+/// Pressed rim, printed black, as (distance from the edge, height over the field).
+const PLATE_RIM: [(f32, f32); 10] = [
+    (0.0004, -PLATE_THICK), (0.0, -PLATE_THICK + 0.0004), (0.0, 0.0001), (0.0003, 0.0005), (0.0008, 0.0008), (0.0018, 0.0010), (0.0026, 0.0008),
+    (0.0033, 0.0002), (0.0036, 0.0), (0.0041, -0.0001),
 ];
-/// Pressed letters: how high they stand over the field, and how deep their foot lies in it. 
+/// Pressed letters, and what is only printed: how high they stand over the field, and how deep their foot lies in it.
 const PLATE_LETTER: (f32, f32) = (0.0009, 0.0003);
-/// Letters in millimetres from its upper left corner, traced from the same photograph after straightening it.
-const PLATE_NAME: (f32, f32, f32, f32) = (19.0, 338.0, 28.5, 45.0);
-const PLATE_SV: [(f32, f32); 27] = [
-    (313.0, 62.5), (322.0, 60.4), (360.0, 58.6), (365.0, 55.5), (347.5, 35.5), (347.5, 31.0), (353.0, 27.0), (384.0, 26.4), (391.0, 28.0), (401.0, 48.0), (405.5, 48.5), (423.0, 29.0), (427.0, 27.8), (447.0, 28.0),
-    (444.0, 31.0), (430.0, 31.6), (413.5, 53.0), (408.5, 57.0), (399.0, 57.6), (394.5, 54.5), (383.5, 31.4), (363.5, 30.6), (361.5, 33.5), (379.0, 54.0), (378.0, 57.5), (372.5, 61.5), (365.0, 62.7),
+const PLATE_PRINT: (f32, f32) = (0.0002, 0.0003);
+/// All of the following in millimetres from its upper left corner, measured in the pictures of the Swedish Transport Agency and in photographs of plates of
+/// 2014 and later. The blue band ends here; its ring of twelve stars: middle, radius, size of a star; its S: middle, size, stroke.
+const PLATE_BAND: f32 = 51.5;
+const PLATE_STARS: (Vec2, f32, f32) = (v2(28.5, 36.0), 15.4, 2.5);
+const PLATE_S: (Vec2, Vec2, f32) = (v2(28.5, 77.0), v2(14.6, 19.0), 4.0);
+/// Letters: top, height, stroke, radius of their corners, space between two.
+const PLATE_TEXT: (f32, f32, f32, f32, f32) = (16.5, 77.0, 11.0, 1.2, 18.0);
+/// Each with its width. The Q is an O (`plate_q`), whose tail only comes on here.
+const PLATE_NAME: [(f32, &[(f32, f32)]); 6] = [
+    (47.0, &[]),
+    (58.0, &[(0.0, 0.0), (11.1, 0.0), (17.4, 51.3), (23.4, 30.0), (34.6, 30.0), (40.6, 51.3), (46.9, 0.0), (58.0, 0.0), (48.5, 77.0), (36.7, 77.0), (29.0, 49.6), (21.3, 77.0), (9.5, 77.0)]),
+    (11.0, &[(0.0, 0.0), (11.0, 0.0), (11.0, 77.0), (0.0, 77.0)]),
+    (47.0, &[(0.0, 0.0), (11.5, 0.0), (36.0, 51.0), (36.0, 0.0), (47.0, 0.0), (47.0, 77.0), (35.5, 77.0), (11.0, 26.0), (11.0, 77.0), (0.0, 77.0)]),
+    (44.0, &[(0.0, 0.0), (44.0, 0.0), (44.0, 11.0), (27.5, 11.0), (27.5, 77.0), (16.5, 77.0), (16.5, 11.0), (0.0, 11.0)]),
+    (50.0, &[(0.0, 0.0), (12.3, 0.0), (25.0, 32.5), (37.7, 0.0), (50.0, 0.0), (30.5, 46.0), (30.5, 77.0), (19.5, 77.0), (19.5, 46.0)]),
 ];
-const PLATE_J: [(f32, f32); 14] = [
-    (395.5, 75.0), (399.0, 70.8), (418.0, 69.8), (426.5, 65.5), (433.0, 55.5), (447.0, 32.0), (453.0, 28.0), (465.0, 27.6), (458.0, 38.0), (448.0, 56.0), (441.0, 68.0), (432.0, 74.0), (419.0, 75.8), (400.0, 75.6),
-];
+
+/// The Q as outline and hole: two half circles with straight sides between them. Its tail runs through the middle of the lower circle at 45 degrees
+/// (y down), so the angles where it leaves the ring are known, and it joins the ring without a second face over it.
+fn plate_q(width: f32) -> [Vec<Vec2>; 2] {
+    use std::f32::consts::{FRAC_PI_4, PI};
+    let (_, high, stroke, ..) = PLATE_TEXT;
+    let r = width * 0.5;
+    let low = v2(r, high - r);
+    let tail = |far: f32, side: f32| low + Vec2::from_angle(FRAC_PI_4) * far + Vec2::from_angle(FRAC_PI_4 * 3.0) * side;
+    let ring = |r: f32, end: f32| {
+        let open = (stroke * 0.5 / r).asin();
+        let arc = |c: Vec2, a: f32, b: f32, n: usize| (0..=n).map(move |i| c + Vec2::from_angle(a + (b - a) * i as f32 / n as f32) * r);
+        // Clockwise as seen: right side down, tail, lower half, left side up, upper half.
+        arc(low, 0.0, FRAC_PI_4 - open, 6).chain([tail(end, -stroke * 0.5), tail(end, stroke * 0.5)]).chain(arc(low, FRAC_PI_4 + open, PI, 20)).chain(arc(v2(low.x, width * 0.5), PI, 2.0 * PI, 28)).collect()
+    };
+    [ring(r, 32.5), ring(r - stroke, 3.0)]
+}
+
+/// The S of the blue band: a stroke along two half ellipses, one above the other.
+fn plate_s() -> Vec<Vec2> {
+    let (c, size, stroke) = PLATE_S;
+    let r = v2(size.x - stroke, (size.y - stroke) * 0.5) * 0.5;
+    let n = 16;
+    let line = |i: i32| {
+        // The upper one from its open end at the right over the top to the middle, then the lower one, turning the other way.
+        let t = i as f32 / n as f32;
+        let (up, a) = if t <= 1.0 { (-1.0, -30.0 - 240.0 * t) } else { (1.0, -90.0 + 240.0 * (t - 1.0)) };
+        c + v2(0.0, up * r.y) + Vec2::from_angle(a.to_radians()) * r
+    };
+    let side = |i: i32, by: f32| line(i) + (line((i + 1).min(2 * n)) - line((i - 1).max(0))).normalize().perp() * by * stroke * 0.5;
+    (0..=2 * n).map(|i| side(i, 1.0)).chain((0..=2 * n).rev().map(|i| side(i, -1.0))).collect()
+}
 
 /// Black carrier behind the plate (`rear34_right_black.jpg`, camera `B1`, scaled from the 520 mm of its British plate): it stands 40 mm out on both
 /// sides, here too, which also keeps it clear of the walls of the recess. Size, how far its middle lies under the plate's, its corners, thickness, and how far its face
@@ -321,17 +361,14 @@ const CARRIER_BACK: f32 = 0.0054;
 /// Raised rim: width and height.
 const CARRIER_RIM: (f32, f32) = (0.0030, 0.0022);
 /// Its two screws, beside the plate: distance from the middle and radius of the head.
-const CARRIER_SCREW: (f32, f32) = (0.2630, 0.0052);
+const CARRIER_SCREW: (f32, f32) = (0.2700, 0.0052);
 
-/// Show plate as on the 2018 Paris car: a thin pressed sheet of satin aluminium that stands free under the lip, with a raised rim and raised black letters,
-/// the J red like the one on the flank. Its face has no screws (nor has any European show plate photographed): the black carrier behind it is screwed on.
+/// A thin pressed sheet that stands free under the lip: white reflective film, a raised black rim, the blue band with the stars of Europe and the S, and
+/// raised black letters. No screws in its face: the black carrier behind it is screwed on.
 fn plate(m: &mut MeshBuffer) {
     let n = p(0.0, PLATE_LEAN.sin(), -PLATE_LEAN.cos());
     let at = frame(PLATE_AT, n, Vec3::Y);
     let bent = |q: Vec3| at.transform_point3(p(q.x, q.y, q.z - PLATE_BOW * (2.0 * q.x / PLATE.x).powi(2) - PLATE_FULL * (2.0 * q.y / PLATE.y).powi(2)));
-    // Brushed across the car, so its gloss runs out from top to bottom (the shader anodizes the silver here). Brighter metals turned it into a white card,
-    // and without a matt share it went black from `cam_rear_34`.
-    let sheet = CARBON.with(M::PlaqueSilver);
     // Outline `inset` from the edge, always with the same number of points.
     let (arc, sides) = (6, [6, 24, 6, 24]);
     let outline = |inset: f32| {
@@ -346,33 +383,49 @@ fn plate(m: &mut MeshBuffer) {
     };
     let rings = PLATE_RIM.map(|(inset, up)| (outline(inset), up));
     let count = rings[0].0.len();
-    // The cut edge is bare, the face behind it anodized.
-    for (surf, from, to) in [(CARBON.with(M::AluminumMachined), 0, 3), (sheet, 3, rings.len() - 1)] {
+    // The cut edge is bare.
+    let ink = CARBON.with(M::PlaqueInk);
+    for (surf, from, to) in [(CARBON.with(M::AluminumMachined), 0, 2), (ink, 2, rings.len() - 1)] {
         grid(m, surf, count, to - from + 1, true, |i, j| {
             let (ring, up) = &rings[from + j];
             (bent(ring[i % count].extend(*up)), ring[i % count])
         });
     }
-    let field = PLATE * 0.5 - Vec2::splat(PLATE_RIM[9].0);
-    let (nx, ny) = (33, 9);
-    let on = |i: usize, n: usize, half: f32| half * (2.0 * i as f32 / (n - 1) as f32 - 1.0);
-    grid(m, sheet, nx, ny, false, |i, j| {
-        let q = v2(on(i, nx, field.x), on(j, ny, field.y));
-        (bent(q.extend(0.0)), q)
-    });
-    polygon(m, &rings[0].0.iter().rev().map(|q| bent(q.extend(-PLATE_THICK))).collect::<Vec<_>>(), M::PlaqueSilver, P::ShellStatic);
-    let ink = CARBON.with(M::PlaqueInk);
-    let (rise, sunk) = PLATE_LETTER;
-    let mut print = |s: Surf, outer: &[Vec2]| extrude_warped(m, s, outer, &[], rise + sunk, 0.0001, 1, |q| bent(q - Vec3::Z * sunk));
-    let mm = |x: f32, y: f32| v2(x * 0.001 - PLATE.x * 0.5, PLATE.y * 0.5 - y * 0.001);
-    let (x0, x1, top, foot) = PLATE_NAME;
-    for letter in plates::NAME {
-        let q: Vec<Vec2> = letter.iter().map(|&(x, y)| mm(x0 + (x1 - x0) * x / plates::NAME_WIDTH, foot + (top - foot) * y)).collect();
-        print(ink, &ccw(q));
+    let field = PLATE * 0.5 - Vec2::splat(PLATE_RIM[8].0);
+    let band = PLATE_BAND * 0.001 - PLATE.x * 0.5;
+    for (mat, from, to, nx) in [(M::AnodizedBlue, -field.x, band, 4), (M::CaliperLogo, band, field.x, 30)] {
+        let ny = 9;
+        let on = |i: usize, n: usize, a: f32, b: f32| a + (b - a) * i as f32 / (n - 1) as f32;
+        grid(m, CARBON.with(mat), nx, ny, false, |i, j| {
+            let q = v2(on(i, nx, from, to), on(j, ny, -field.y, field.y));
+            (bent(q.extend(0.0)), q)
+        });
     }
-    let word = |q: &[(f32, f32)]| ccw(q.iter().map(|&(x, y)| mm(x, y)).collect());
-    print(ink, &word(&PLATE_SV));
-    print(CARBON.with(M::AnodizedRed), &word(&PLATE_J));
+    polygon(m, &rings[0].0.iter().rev().map(|q| bent(q.extend(-PLATE_THICK))).collect::<Vec<_>>(), M::AluminumMachined, P::ShellStatic);
+    let mm = |q: Vec2| v2(q.x * 0.001 - PLATE.x * 0.5, PLATE.y * 0.5 - q.y * 0.001);
+    let mut print = |mat: M, (rise, sunk): (f32, f32), outer: Vec<Vec2>, holes: &[Vec<Vec2>]| {
+        extrude_warped(m, CARBON.with(mat), &ccw(outer.into_iter().map(mm).collect()), holes, rise + sunk, 0.0001, 1, |q| bent(q - Vec3::Z * sunk));
+    };
+    let (top, _, _, corner, space) = PLATE_TEXT;
+    let long = PLATE_NAME.iter().map(|l| l.0 + space).sum::<f32>() - space;
+    let mut x = (PLATE_BAND + PLATE.x * 1000.0 - PLATE_RIM[8].0 * 1000.0 - long) * 0.5;
+    for (width, letter) in PLATE_NAME {
+        let place = |q: Vec<Vec2>| q.into_iter().map(|q| q + v2(x, top)).collect::<Vec<_>>();
+        if letter.is_empty() {
+            let [outer, hole] = plate_q(width).map(place);
+            print(M::PlaqueInk, PLATE_LETTER, outer, &[ccw(hole.into_iter().map(mm).collect())]);
+        } else {
+            print(M::PlaqueInk, PLATE_LETTER, place(rounded(&letter.iter().map(|&(x, y)| v2(x, y)).collect::<Vec<_>>(), corner, 3)), &[]);
+        }
+        x += width + space;
+    }
+    let (middle, ring, size) = PLATE_STARS;
+    for i in 0..12 {
+        let c = middle + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 12.0) * ring;
+        let point = |k: usize| c + Vec2::from_angle((k as f32 * 36.0 - 90.0).to_radians()) * size * if k % 2 == 0 { 1.0 } else { 0.4 };
+        print(M::SpringOhlinsYellow, PLATE_PRINT, (0..10).map(point).collect(), &[]);
+    }
+    print(M::CaliperLogo, PLATE_PRINT, plate_s(), &[]);
 
     // Carrier: a gloss black board with a raised rim, a shadow gap behind the plate, a screw on each side of it.
     let board = |by: f32| rounded(&crate::hardware::rect(CARRIER.x - 2.0 * by, CARRIER.y - 2.0 * by, 0.0), CARRIER_CORNER - by * 0.5, 4);

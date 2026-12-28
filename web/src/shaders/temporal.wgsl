@@ -271,6 +271,8 @@ fn came_from(p: vec2i) -> Origin {
     // Their picture changes by itself.
     if (material == MAT_TFT_SCREEN || material == MAT_CENTER_SCREEN) { calm = 0.0; }
     if (material == MAT_INCONEL_HEADER && frame.overrun > 0.0) { calm = 0.0; }
+    // The reversing lamps have just gone on or out (`Lamps.gear`).
+    if (material == MAT_TEST_CHROME && fract(frame.gear) != 0.0) { calm = 0.0; }
     let rest = vertex_position(indices[tri * 3u]) * (1.0 - hit.u - hit.v) + vertex_position(indices[tri * 3u + 1u]) * hit.u + vertex_position(indices[tri * 3u + 2u]) * hit.v;
     let coming = painting(rest);
     passing = coming && material == MAT_BODY_PAINT;
@@ -378,6 +380,7 @@ struct Around {
   /// As from `coarse`, and what of it is `thin_light`. Only for coarse frames.
   own: vec4f,
   thin: vec3f,
+  /// Without `thin_light`, which is remembered by itself: with it, the rest of the old picture was pulled up to it, and it counted twice.
   mean: vec3f,
   squares: vec3f,
   brightest: f32,
@@ -405,7 +408,7 @@ fn look_around(at: vec2f, middle: vec2i, scaled: bool) -> Around {
       a.hits = max(a.hits, thin);
     }
     a.brightest = max(a.brightest, max(near.x, max(near.y, near.z)));
-    let c = ycocg(near.rgb);
+    let c = ycocg(near.rgb - thin);
     if (scaled) {
       let off = vec2f(from_middle) + 0.5 - frame.jitter - at;
       let far = dot(off, off);
@@ -464,7 +467,7 @@ fn blend_frames(@builtin(global_invocation_id) id: vec3u) {
     let from_here = vec2f(here) + 0.5 + origin.moved * (screen() / frame.resolution);
     if (origin.covered) {
       // Nothing nearer is among the pixels around (`was_covered`), so that their mean stands in for the memory that begins here.
-      result = vec4f(mix(rgb(around.mean), now, 0.5), own.a);
+      result = vec4f(mix(rgb(around.mean), now - thin.rgb, 0.5) + thin.rgb, own.a);
     } else if (all(from_here > vec2f(0.0)) && all(from_here < screen())) {
       let mean = around.mean;
       let reach = select(CUT, HURRIED_CUT, origin.hurried) * sqrt(max(around.squares - mean * mean, vec3f(0.0))) + 1e-4;
@@ -501,7 +504,8 @@ fn blend_frames(@builtin(global_invocation_id) id: vec3u) {
       let trusted = max(select(0.0, smoothstep(moving + 1.0, 2.0 * moving, count), calm), leaving);
       let frames = min(select(min(count, max(origin.calm, remembered)), remembered, lamp), select(STILL, BESIDE, origin.beside));
       let thin_share = select(1.0, own.a, scaled);
-      let thin_count = min(thin_old.a + thin_share, mix(THIN, THIN_HASTY, hasty));
+      // Where the last frames caught no narrow face they saw no such light: they count, or the first that does shows it in full.
+      let thin_count = min(max(thin_old.a, old.a) + thin_share, mix(THIN, THIN_HASTY, hasty));
       let thin_now = thin.rgb;
       thin = vec4f(mix(thin_old.rgb, thin_now, min(thin_share / thin_count, 1.0)), select(0.0, thin_count, around.edge));
       result = vec4f(mix(rgb(mean + c * mix(1.0 / over, 1.0, trusted)), now - thin_now, own.a / frames) + thin.rgb, count);

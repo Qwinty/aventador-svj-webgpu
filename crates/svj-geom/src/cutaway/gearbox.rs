@@ -1,6 +1,5 @@
-//! Seven-speed ISR gearbox ahead of the engine: twin-plate clutch, shafts, eight gear pairs, four
-//! independent shift rods, ribbed housing. After OEM diagram 05.
-use super::driveline::bevel;
+//! Seven-speed ISR gearbox ahead of the engine: shafts, eight gear pairs, four
+//! independent shift rods, ribbed housing. After OEM diagram 05. Clutch and bell: `clutch.rs`.
 use super::steel::{grind_teeth, BODY, GROUND};
 use super::ROUND;
 use crate::engine_bay::{loft::*, open};
@@ -8,11 +7,10 @@ use crate::hardware::*;
 use crate::MeshBuffer;
 use core::f32::consts::{PI, TAU};
 use glam::{Mat4, Vec2, Vec3};
-use svj_core::crank::CRANK_Y;
-use svj_core::hardpoints::{v, CLUTCH_Z, GEARBOX_FRONT_Z, INPUT_SHAFT, OUTPUT_SHAFT, REAR_FINAL_DRIVE};
+use svj_core::hardpoints::{v, CLUTCH_Z, GEARBOX_FRONT_Z, INPUT_SHAFT, OUTPUT_SHAFT};
 use svj_core::{MaterialId as M, PartId};
-use svj_sim::drives::{CROWN_TEETH, REVERSE_IDLER, REVERSE_IDLER_TEETH};
-use svj_sim::powertrain::{CLUTCH_LIFT, GEAR_TEETH};
+use svj_sim::drives::{REVERSE_IDLER, REVERSE_IDLER_TEETH};
+use svj_sim::powertrain::GEAR_TEETH;
 
 const IN: Vec2 = Vec2::from_array(INPUT_SHAFT);
 const OUT: Vec2 = Vec2::from_array(OUTPUT_SHAFT);
@@ -22,7 +20,7 @@ const GROUPS: [(f32, usize, usize, usize); 4] = [(-0.440, 0, 6, 3), (-0.312, 3, 
 const GEAR_NEAR: f32 = 0.0235;
 const GEAR_W: f32 = 0.0250;
 /// Dogs of the gears, teeth of the blocker rings and the hub inside the sleeve have one outline.
-const DOG_R: f32 = 0.0385;
+const DOG_R: f32 = 0.0375;
 const DOG_TEETH: usize = 36;
 /// Sleeve: outer radius and half its width.
 const SLEEVE_R: f32 = 0.0500;
@@ -32,15 +30,6 @@ const RODS: [Vec2; 4] = [v2(0.0770, 0.2780), v2(-0.0770, 0.2780), v2(0.1010, 0.2
 const ROD_R: f32 = 0.0075;
 const SHAFT_IN_R: f32 = 0.0140;
 const SHAFT_OUT_R: f32 = 0.0165;
-/// Under the crank only a slim shaft fits.
-const TAIL_SHAFT_R: f32 = 0.0115;
-/// Clutch radius: the output shaft passes right below it.
-const CLUTCH_R: f32 = 0.0740;
-/// Front faces of the two clutch discs from the flywheel's back, and how thick they are.
-const DISCS: [f32; 2] = [0.0141, 0.0239];
-const DISC_W: f32 = 0.0046;
-/// Pitch radius of the rear crown wheel, as large as the crank leaves room for.
-pub const CROWN_R: f32 = 0.0320;
 /// Helix advance of the driving gears over their width, radians.
 const HELIX: f32 = 0.16;
 /// Bearing walls of the housing.
@@ -78,14 +67,11 @@ pub fn mesh_turn(turn: f32, n1: u32, towards: Vec2, n2: u32) -> f32 {
 pub fn build(m: &mut MeshBuffer) {
     flange(m);
     housing(m);
-    bell(m);
     hydraulics(m);
     units(m);
 }
 
 pub fn internals(m: &mut MeshBuffer) {
-    clutch(m);
-    clutch_discs(m);
     shafts(m);
     reverse_idler(m);
     for (z, behind, ahead, rod) in GROUPS {
@@ -100,46 +86,6 @@ pub fn internals(m: &mut MeshBuffer) {
     bearings(m);
 }
 
-fn clutch(m: &mut MeshBuffer) {
-    let s = Surf::new(GROUND, PartId::ClutchFlywheel);
-    let f = at(v2(0.0, CRANK_Y), CLUTCH_Z - 0.0600);
-    // Flywheel with starter ring, floating steel plate between the two discs, cover with lever fingers.
-    extrude(m, s.with(M::SteelDark), f, &toothed(72, CLUTCH_R - 0.0014, CLUTCH_R + 0.0014, 0.32, 0.16), &[circle(Vec2::ZERO, CLUTCH_R - 0.0080, 56)], 0.0090, 0.0006);
-    lathe(m, s, f, &fillet(&[(v2(0.0, 0.0030), 0.0), (v2(CLUTCH_R - 0.0076, 0.0030), 0.001), (v2(CLUTCH_R - 0.0076, 0.0140), 0.001), (v2(0.0300, 0.0140), 0.001), (v2(0.0, 0.0140), 0.0)], 2, false), ROUND);
-    ring(m, s, shift(f, 0.0, 0.0, DISCS[1] - 0.0048), 0.0300, 0.0660, 0.0046, 0.0005, ROUND);
-    // The pressure plate stands lifted off the discs; it slides on the same bolts.
-    let plate = Surf::new(M::SteelDark, PartId::ClutchPlate);
-    ring(m, plate, shift(f, 0.0, 0.0, DISCS[1] + DISC_W + 0.0001 + CLUTCH_LIFT), 0.0300, 0.0648, 0.0090, 0.0008, ROUND);
-    ring(m, plate, shift(f, 0.0, 0.0, DISCS[1] + DISC_W + 0.0091 + CLUTCH_LIFT), 0.0400, 0.0440, 0.0028, 0.0008, ROUND);
-    let cover = [(v2(0.0320, 0.0440), 0.0), (v2(0.0660, 0.0440), 0.001), (v2(0.0700, 0.0560), 0.003), (v2(0.0480, 0.0640), 0.002), (v2(0.0320, 0.0640), 0.001), (v2(0.0320, 0.0440), 0.0)];
-    lathe(m, s.with(M::AluminumMachined), f, &fillet(&cover, 2, false), ROUND);
-    for i in 0..12 {
-        let a = i as f32 / 12.0 * TAU;
-        let e = Vec2::from_angle(a);
-        pin(m, s.with(M::AluminumMachined), shift(f, e.x * 0.0685, e.y * 0.0685, 0.0120), 0.0036, 0.0400, 0.0006, 16);
-        hex_nut(m, s.with(M::HardwareZinc), shift(f, e.x * 0.0655, e.y * 0.0655, 0.0580), 0.0036);
-        sweep(m, s, &[f.transform_point3((e * 0.0200).extend(0.0665)), f.transform_point3((e * 0.0440).extend(0.0640))], &rect(0.0076, 0.0014, 0.0004), Vec3::Z);
-    }
-}
-
-/// The two carbon discs with their splined hub: they turn with the gearbox input.
-fn clutch_discs(m: &mut MeshBuffer) {
-    let s = Surf::new(BODY, PartId::ClutchDiscs);
-    let f = at(IN, CLUTCH_Z - 0.0600);
-    for z in DISCS {
-        ring(m, s.with(M::CarbonForged), shift(f, 0.0, 0.0, z), 0.0290, 0.0640, DISC_W, 0.0005, ROUND);
-        let windows: Vec<Vec<Vec2>> = (0..6)
-            .map(|k| {
-                let e = Vec2::from_angle(k as f32 / 6.0 * TAU);
-                circle(e * 0.0236, 0.0034, 14)
-            })
-            .chain([circle(Vec2::ZERO, 0.0165, 40)])
-            .collect();
-        extrude(m, s, shift(f, 0.0, 0.0, z + 0.0014), &circle(Vec2::ZERO, 0.0296, 56), &windows, DISC_W - 0.0028, 0.0003);
-        ring(m, s.with(M::SteelDark), shift(f, 0.0, 0.0, z), 0.0129, 0.0170, DISC_W, 0.0004, ROUND);
-    }
-}
-
 fn shafts(m: &mut MeshBuffer) {
     let input = Surf::new(GROUND, PartId::GearInputShaft);
     let front = 0.0360;
@@ -150,16 +96,13 @@ fn shafts(m: &mut MeshBuffer) {
     lathe(m, input, at(IN, start), &fillet(&[(v2(0.0, 0.0), 0.0), (v2(0.0125, 0.0), 0.0005), (v2(0.0125, 0.0080), 0.001), (v2(SHAFT_IN_R, 0.0120), 0.001), (v2(SHAFT_IN_R, front - start), 0.001), (v2(0.0, front - start), 0.0)], 2, false), 40);
 
     let output = Surf::new(GROUND, PartId::GearOutputShaft);
-    let [pinion_teeth, crown_teeth] = CROWN_TEETH;
-    let (pinion_r, crown_r) = (CROWN_R * pinion_teeth as f32 / crown_teeth as f32, CROWN_R);
-    let rear = REAR_FINAL_DRIVE.z + crown_r - 0.0080;
+    // Its tail end carries the first of the wheels that lead to the rear axle (`rear_axle.rs`).
+    let rear = -0.5310;
     let p = [
-        (v2(0.0, rear), 0.0), (v2(0.0085, rear), 0.001), (v2(0.0085, rear + 0.012), 0.0005), (v2(TAIL_SHAFT_R, rear + 0.0140), 0.0005), (v2(TAIL_SHAFT_R, -0.5400), 0.002), (v2(SHAFT_OUT_R, -0.5300), 0.001), (v2(SHAFT_OUT_R, 0.0400), 0.001), (v2(0.0150, 0.0420), 0.001),
+        (v2(0.0, rear), 0.0), (v2(SHAFT_OUT_R, rear), 0.001), (v2(SHAFT_OUT_R, 0.0400), 0.001), (v2(0.0150, 0.0420), 0.001),
         (v2(0.0150, GEARBOX_FRONT_Z - 0.0164), 0.0), (v2(0.0, GEARBOX_FRONT_Z - 0.0164), 0.0),
     ];
     lathe(m, output, at(OUT, 0.0), &fillet(&p, 2, false), 40);
-    // Bevel pinion of the rear axle at the far end, below the last main bearing.
-    bevel(m, output.with(M::SteelDark), REAR_FINAL_DRIVE, Vec3::Z, -Vec3::X, pinion_teeth, pinion_r, crown_r, 0.0110, true);
     for (z, _, _, _) in GROUPS {
         extrude(m, output.with(BODY), at(OUT, z - 0.0112), &dogs(), &[circle(Vec2::ZERO, SHAFT_OUT_R - 0.0005, 24)], 0.0224, 0.0);
     }
@@ -325,10 +268,13 @@ fn bearings(m: &mut MeshBuffer) {
     }
 }
 
+/// Lowest face of the housing. The flat floor's upper face is at 0.1254: 5 mm of air with the engine rolled by 0.03.
+pub const LOW: f32 = 0.1328;
+
 /// Housing section round both shafts and the rods; `g` grows it for ribs and flanges.
-fn section(g: f32) -> Vec<(f32, f32)> {
-    let low = 0.1185 - g.min(0.0008);
-    let half = [(0.0440, low), (0.0800 + g * 0.7, 0.1480 - g * 0.7), (0.0980 + g, 0.1980), (0.1175 + g, 0.2160), (0.1175 + g, 0.2880), (0.0900 + g, 0.3240 + g * 0.5), (0.0610 + g * 0.7, 0.3640 + g)];
+pub fn section(g: f32) -> Vec<(f32, f32)> {
+    let low = LOW - g.min(0.0008);
+    let half = [(0.0440, low), (0.0800 + g * 0.7, 0.1560 - g * 0.7), (0.0980 + g, 0.1980), (0.1175 + g, 0.2160), (0.1175 + g, 0.2880), (0.0900 + g, 0.3240 + g * 0.5), (0.0610 + g * 0.7, 0.3640 + g)];
     let mut p = half.to_vec();
     p.extend(half.iter().rev().map(|&(x, y)| (-x, y)));
     p
@@ -337,7 +283,7 @@ fn section(g: f32) -> Vec<(f32, f32)> {
 fn housing(m: &mut MeshBuffer) {
     let s = Surf::new(M::AluminumCast, PartId::GearboxCasing);
     let zinc = s.with(M::HardwareZinc);
-    let (tail, front) = (-0.5200, 0.0560);
+    let (tail, front) = (-0.5105, 0.0560);
     let mut rows = vec![ring_at(&section(0.0), tail)];
     for (i, z) in WALLS.into_iter().enumerate().skip(1) {
         // Split flanges stand further out than the plain bearing ribs.
@@ -353,7 +299,7 @@ fn housing(m: &mut MeshBuffer) {
     extrude(m, s, Mat4::from_translation(Vec3::Z * (front - 0.0060)), &wall, &[circle(OUT, 0.0166, 40)], 0.0060, 0.0);
     // Flange bolts.
     for z in [WALLS[2], WALLS[4]] {
-        for (x, y) in [(0.1240, 0.2250), (0.1240, 0.2790), (0.0980, 0.3220), (0.0400, 0.3700), (0.0930, 0.1600)] {
+        for (x, y) in [(0.1240, 0.2250), (0.1240, 0.2790), (0.0980, 0.3220), (0.0400, 0.3700), (0.0915, 0.1640)] {
             for side in [-1.0f32, 1.0] {
                 hex_bolt(m, zinc, at(v2(x * side, y), z + 0.0080), 0.0078, true);
             }
@@ -363,7 +309,7 @@ fn housing(m: &mut MeshBuffer) {
     for side in [-1.0f32, 1.0] {
         for w in WALLS.windows(2) {
             let (a, b) = (w[0] + 0.0080, w[1] - 0.0080);
-            for (x, y, n) in [(0.1170, 0.2520, Vec3::X * side), (0.0750, 0.3440, v(0.75 * side, 0.66, 0.0)), (0.0890, 0.1730, v(0.90 * side, -0.35, 0.0))] {
+            for (x, y, n) in [(0.1170, 0.2520, Vec3::X * side), (0.0750, 0.3440, v(0.75 * side, 0.66, 0.0)), (0.0873, 0.1730, v(0.90 * side, -0.35, 0.0))] {
                 let c = v(x * side, y, 0.0);
                 sweep(m, s, &[c + Vec3::Z * a, c + Vec3::Z * b], &rect(0.0040, 0.0090, 0.0010), n);
             }
@@ -384,37 +330,6 @@ fn housing(m: &mut MeshBuffer) {
         pin(m, s, at(c, front - 0.0010), 0.0120, 0.0120, 0.0020, 28);
         hex_bolt(m, zinc, at(c, front + 0.0110), 0.0120, false);
     }
-}
-
-/// Clutch housing between engine and gearbox, with an inspection cover and gusset ribs.
-fn bell(m: &mut MeshBuffer) {
-    let s = Surf::new(M::AluminumCast, PartId::GearboxCasing);
-    let end = section(0.0);
-    let engine: Vec<(f32, f32)> = {
-        let half = [(0.0660, 0.1660), (0.0980, 0.1860), (0.1160, 0.2300), (0.1300, 0.2740), (0.1300, 0.3500), (0.1060, 0.3960), (0.0640, 0.4190)];
-        let mut p = half.to_vec();
-        p.extend(half.iter().rev().map(|&(x, y)| (-x, y)));
-        p
-    };
-    let grown = |g: f32| -> Vec<(f32, f32)> { engine.iter().map(|&(x, y)| (x * (1.0 + g / 0.12), 0.29 + (y - 0.29) * (1.0 + g / 0.12))).collect() };
-    // Short: the clutch fills it, and its front wall steps down onto the gearbox at once.
-    let rows = [ring_at(&grown(0.0080), -0.6150), ring_at(&grown(0.0080), -0.6050), ring_at(&engine, -0.6020), ring_at(&engine, -0.5380), ring_at(&end, -0.5250), ring_at(&end, -0.5195)];
-    let from = m.indices.len();
-    solid(m, s, &rows, Facets::new(0.0080, 0.0050).step(0.05));
-    open(m, from, |p, n| n.z.abs() > 0.99 && (p.z < -0.6145 || p.z > -0.5200));
-    for (x, y) in [(0.1310, 0.2850), (0.1310, 0.3400), (0.1080, 0.4020), (0.0400, 0.4290), (0.1090, 0.2020)] {
-        for side in [-1.0f32, 1.0] {
-            hex_bolt(m, s.with(M::HardwareZinc), at(v2(x * side, y), -0.6052), 0.0090, true);
-        }
-    }
-    for i in 0..5 {
-        let x = (i as f32 - 2.0) * 0.024;
-        sweep(m, s, &[v(x, 0.4260, -0.6030), v(x, 0.4260, -0.5760), v(x, 0.4130, -0.5640)], &rect(0.0044, 0.0110, 0.0012), Vec3::Y);
-    }
-    // Split flange to the gearbox.
-    let flange = m.indices.len();
-    solid(m, s, &[ring_at(&section(0.0), -0.5320), ring_at(&section(0.0100), -0.5300), ring_at(&section(0.0100), -0.5140), ring_at(&section(0.0), -0.5120)], Facets::new(0.0060, 0.0010));
-    open(m, flange, |p, n| n.z.abs() > 0.99 && (p.z < -0.5315 || p.z > -0.5125));
 }
 
 /// What stands on the casing of the real box: ribbed actuator along the left shoulder, plate cooler

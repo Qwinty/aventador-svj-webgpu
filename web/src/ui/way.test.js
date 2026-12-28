@@ -21,8 +21,9 @@ function walk(events, { parts = PARTS, kept = false, lateAt } = {}) {
 const VISIT = [[0.98, 'brakes'], [1.0, 'monocoque'], [1.66, 'suspension'], [2.32, 'engine_bay'], [3.23, 'cutaway'], [3.23, 'wheels'], [4.9, 'shell'], [5.52, 'cockpit'],
   [5.88, 'front'], [6.59, 'trunk'], [8.75, 'sides'], [8.76, 'rear'], [8.77, 'bay'], [10.45, 'body']];
 
-test('the share follows the clock: never far from the time that has really passed', () => {
-  for (const { t, share } of walk(VISIT)) expect(Math.abs(share - t / 12.5)).toBeLessThan(0.05);
+/** The shaders after it get more of the line than they take here, so the whole of it stands for 16.5 s. */
+test('while the car is built the share follows the clock', () => {
+  for (const { t, share } of walk(VISIT)) expect(Math.abs(share - t / 16.5)).toBeLessThan(0.05);
 });
 
 test('in any order it never falls, and only the screen itself can say that all is there', () => {
@@ -51,11 +52,11 @@ test('a car that was not kept after all goes on from where the line is', () => {
   const told = walk(VISIT.map(([t, name]) => [t + 2, name]), { kept: true, lateAt: 2 });
   const shares = told.map((x) => x.share);
   expect(shares).toEqual(shares.toSorted((a, b) => a - b));
-  expect(told.at(-1).words).toBe('Setting the light');
+  expect(told.at(-1).words).toBe('Preparing your graphics card');
 });
 
 test('single groups and the pieces of the small car', () => {
-  expect(walk([[1, 'wheels']], { parts: ['wheels'] }).at(-1)).toMatchObject({ next: 1, words: 'Setting the light' });
+  expect(walk([[1, 'wheels'], ...['shade', 'shade paint', 'reflected car'].map((name) => [1, name])], { parts: ['wheels'] }).at(-1)).toMatchObject({ next: 1, words: 'Setting the light' });
   const told = walk([[4.7, 10], [5, 14], [7, 30], [12.8, 201], [13.4, 'first picture']], { parts: 'small' });
   expect(told.map((x) => x.words)).toEqual(['Loading the car', 'Building the wheels', 'Shaping the body', 'Setting the light', 'Setting the light']);
 });
@@ -69,4 +70,22 @@ test('the line walks evenly while the next step is in time, then slower and slow
     expect(s).toBeLessThanOrEqual(steps[i] + 1e-9);
   });
   expect(at.at(-1)).toBeLessThan(1);
+});
+
+test('the shaders of a first visit have a place of their own, and the line never stands at its end before them', () => {
+  const told = walk([...VISIT, [11, 'finish'], [12, 'shade paint'], [13, 'shade'], [20, 'reflected car']]);
+  const at = (t) => told.filter((x) => x.t === t);
+  // Most pipelines are no step.
+  expect(at(11)).toHaveLength(0);
+  expect(at(10.45)[0]).toMatchObject({ words: 'Preparing your graphics card' });
+  expect(at(10.45)[0].share).toBeLessThan(0.7);
+  // While the slowest is awaited, seven seconds here.
+  expect(at(13)[0].next).toBeLessThan(0.96);
+  expect(at(20)[0].words).toBe('Setting the light');
+});
+
+test('a pipeline from the store is no sign that the car was kept', () => {
+  const told = walk([[0.5, 'shade']], { kept: true, lateAt: 2 });
+  expect(told.at(-1).words).toBe('Loading the car');
+  expect(told.at(-1).next).toBeLessThan(0.9);
 });

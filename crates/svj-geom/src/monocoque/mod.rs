@@ -14,7 +14,7 @@ use crate::{door_opening as opening, MeshBuffer};
 use core::f32::consts::PI;
 use glam::{Mat4, Vec2, Vec3};
 use svj_core::hardpoints::{v, CornerHardpoints, FRONT, REAR, STEERING_AXIS, STEERING_WHEEL};
-use svj_core::{MaterialId as M, PartId};
+use svj_core::{lift, MaterialId as M, PartId};
 
 const PART: PartId = PartId::Tub;
 const CARBON: Surf = Surf { mat: M::MonocoqueCarbonMatte, part: PART };
@@ -153,9 +153,9 @@ fn floor_and_sill(m: &mut MeshBuffer) {
     for x in [0.230, 0.420] {
         insert(m, v(x, FLOOR[1] - 0.0002, 0.560), Vec3::Y, 0.0100);
     }
-    for z in [-0.250, 0.480] {
-        let f = axis(v(0.740 - opening::shift(z), FLOOR[0] + 0.0010, z), -Vec3::Y);
-        ring(m, CARBON.with(M::AluminumMachined), f, 0.0130, 0.0320, 0.0070, 0.0015, 40);
+    for p in lift::POINTS {
+        let f = axis(p.with_y(FLOOR[0] + 0.0010), -Vec3::Y);
+        ring(m, CARBON.with(M::AluminumMachined), f, 0.0130, 0.0320, FLOOR[0] + 0.0010 - p.y, 0.0015, 40);
         pin(m, CARBON.with(M::MatteBlackCavity), f, 0.0132, 0.0030, 0.0, 28);
     }
 }
@@ -268,24 +268,19 @@ fn front_bulkhead(m: &mut MeshBuffer) {
     // The steering column passes through a sealed hole.
     let along = (FRONT_WALL[1] - STEERING_WHEEL.z) / STEERING_AXIS.z;
     let column = (STEERING_WHEEL + STEERING_AXIS * along).truncate();
-    extrude(m, CARBON, Mat4::from_translation(Vec3::Z * FRONT_WALL[0]), &outline, &[circle(column, 0.0400, 40)], FRONT_WALL[1] - FRONT_WALL[0], 0.0060);
+    extrude(m, CARBON, Mat4::from_translation(Vec3::Z * FRONT_WALL[0]), &outline, &[circle(column, 0.0300, 40)], FRONT_WALL[1] - FRONT_WALL[0], 0.0060);
     let f = Mat4::from_translation(column.extend(FRONT_WALL[0] - 0.0010));
-    ring(m, CARBON.with(M::AluminumMachined), shift(f, 0.0, 0.0, FRONT_WALL[1] - FRONT_WALL[0] - 0.001), 0.0360, 0.0540, 0.0060, 0.0014, 48);
-    ring(m, CARBON.with(M::RubberSeal), shift(f, 0.0, 0.0, 0.0080), 0.0150, 0.0398, 0.0120, 0.0030, 40);
+    ring(m, CARBON.with(M::AluminumMachined), shift(f, 0.0, 0.0, FRONT_WALL[1] - FRONT_WALL[0] - 0.001), 0.0265, 0.0405, 0.0060, 0.0014, 48);
+    ring(m, CARBON.with(M::RubberSeal), shift(f, 0.0, 0.0, 0.0080), 0.0150, 0.0298, 0.0120, 0.0030, 40);
     for i in 0..4 {
-        let e = Vec2::from_angle((i as f32 + 0.5) * PI * 0.5) * 0.0475;
+        let e = Vec2::from_angle((i as f32 + 0.5) * PI * 0.5) * 0.0345;
         socket_bolt(m, CARBON.with(M::HardwareZinc), shift(f, e.x, e.y, FRONT_WALL[1] - FRONT_WALL[0] + 0.0048), 0.0034);
     }
-    for (x0, x1, y0, y1) in [(-0.505, -0.200, 0.215, 0.360), (0.200, 0.505, 0.215, 0.360), (-0.505, -0.030, 0.500, 0.640), (0.030, 0.310, 0.500, 0.640), (0.450, 0.505, 0.500, 0.640)] {
+    for (x0, x1, y0, y1) in [(-0.505, -0.200, 0.215, 0.360), (0.200, 0.505, 0.215, 0.360), (-0.505, -0.030, 0.500, 0.640), (0.030, 0.310, 0.500, 0.640)] {
         let field = rounded(&[v2(x0, y0), v2(x1, y0), v2(x1, y1), v2(x0, y1)], 0.026, 5);
         extrude(m, CARBON, Mat4::from_translation(Vec3::Z * (FRONT_WALL[1] - 0.002)), &field, &[], 0.0060, 0.0022);
     }
-    // Master cylinder pad ahead of the pedals, and cowl beam between the pillars.
-    bevel_box(m, CARBON.with(M::AluminumMachined), Mat4::from_translation(v(0.2550, 0.4300, FRONT_WALL[1] + 0.0025)), Vec3::new(0.0900, 0.0720, 0.0080), 0.0020);
-    for (x, y) in [(-0.034, -0.026), (0.034, -0.026), (-0.034, 0.026), (0.034, 0.026)] {
-        hex_bolt(m, CARBON.with(M::HardwareZinc), Mat4::from_translation(v(0.2550 + x, 0.4300 + y, FRONT_WALL[1] + 0.0065)), 0.0090, true);
-    }
-    // Its ends stay clear of the ducts of the outer vents.
+    // Cowl beam between the pillars. Its ends stay clear of the ducts of the outer vents.
     let sec = |x: f32, y: f32| [v(x, y - 0.034, 0.840), v(x, y + 0.004, 0.830), v(x, y + 0.014, 0.884), v(x, y, 0.928), v(x, y - 0.034, 0.922)].to_vec();
     solid(m, CARBON, &[sec(-0.590, 0.691), sec(-0.300, 0.704), sec(0.300, 0.704), sec(0.590, 0.691)], Facets::new(0.0090, 0.0400).step(0.06));
 }

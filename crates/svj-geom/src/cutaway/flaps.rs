@@ -179,6 +179,29 @@ mod tests {
         }
     }
 
+    /// Behind each throttle the plenum is open: the plates reach 6.5 mm into its wall.
+    #[test]
+    fn throttles_open_into_the_plenum() {
+        let walls: Vec<[Vec3; 3]> = crate::cutaway::clearance::built(crate::BuildGroup::EngineBay).iter().filter(|t| t.part == PartId::EngineExternal.0).map(|t| t.p).collect();
+        for (first, side) in THROTTLE_SPINDLE.into_iter().zip([1.0f32, -1.0]) {
+            for z in [0.0, -THROTTLE_PITCH] {
+                for i in 0..8 {
+                    let (sn, cs) = (PI * i as f32 / 4.0).sin_cos();
+                    let (p, d) = (first + Vec3::new(0.0, 0.030 * sn, z + 0.030 * cs), -Vec3::X * side);
+                    let free = walls.iter().filter_map(|&[a, b, c]| {
+                        let (e1, e2) = (b - a, c - a);
+                        let h = d.cross(e2);
+                        let det = e1.dot(h);
+                        let (u, q) = ((p - a).dot(h) / det, (p - a).cross(e1));
+                        let (v, t) = (d.dot(q) / det, e2.dot(q) / det);
+                        (det.abs() > 1e-12 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0).then_some(t)
+                    }).fold(f32::MAX, f32::min);
+                    assert!(free > 0.0700, "wall {free} behind the spindle, throttle at {first} {z}, ray {i}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn plates_stand_in_the_bodies_of_the_plenum() {
         use crate::engine_bay::plenum::{BORE_R, LOBE_X, MID_X, THROTTLE_Y, THROTTLE_Z};

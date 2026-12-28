@@ -1,8 +1,8 @@
 // Mouse and touch on the canvas: hover, click, head turning in the seat, pinch.
-import type { CameraState } from '../contracts';
+import type { CameraState, Vec3 } from '../contracts';
 import { targetInBoxes } from './boxes';
 import type { Controls } from './controls';
-import { inHole, targetOf, type TargetName } from './targets';
+import { inHole, onReverseKey, targetOf, type TargetName } from './targets';
 
 /** A press that travels further, lasts longer or gains a second finger is not a click. */
 const CLICK_PX = { mouse: 5, pen: 8, touch: 12 };
@@ -17,7 +17,9 @@ export function bindPointer(controls: Controls): void {
   const { canvas } = app;
   const touches = new Map<number, { x: number; y: number }>();
   let press: { id: number; x: number; y: number; t: number; slack: number } | null = null;
-  let pinch: { camera: CameraState; spread: number } | null = null;
+  let pinch: { camera: CameraState; spread: number; x: number; y: number } | null = null;
+  /** The right button, or the left one with Shift, has begun to move the picture. */
+  let panning = false;
   let cursor: { x: number; y: number } | null = null;
   let pressed = { x: 0, y: 0 };
   let picking = false;
@@ -28,7 +30,10 @@ export function bindPointer(controls: Controls): void {
   const targetAt = async (x: number, y: number): Promise<TargetName | null> => {
     const hit = await app.pick(x / canvas.clientWidth, y / canvas.clientHeight);
     if (!hit) return null;
-    return targetOf(hit.part) ?? (['deck', 'hood'] as const).find((lid) => inHole(lid, hit.position)) ?? null;
+    const [x0, y0, z0] = hit.position;
+    const at: Vec3 = [x0, y0 - controls.lift.raised, z0];
+    if (onReverseKey(hit.part, at)) return 'reverse';
+    return targetOf(hit.part) ?? (['deck', 'hood'] as const).find((lid) => inHole(lid, at)) ?? null;
   };
 
   /** What a click hit: known from hovering, else from a ray, else from the boxes when the ray is late or lost. */
@@ -71,6 +76,7 @@ export function bindPointer(controls: Controls): void {
         if (at && at === cursor && !repick) found = { ...at, t, target };
         // The cursor may have left, or a drag begun, while the ray was out.
         attention.over = cursor && !press && controls.visible ? target : null;
+        canvas.style.cursor = controls.answers(attention.over) ? 'pointer' : '';
       } while (repick);
     } finally {
       picking = false;
@@ -82,12 +88,17 @@ export function bindPointer(controls: Controls): void {
     return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y));
   };
 
+  const middle = () => {
+    const [a, b] = touches.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch') {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size === 2) {
         press = null;
-        pinch = { camera: app.camera.update(0), spread: spread() };
+        pinch = { camera: app.camera.update(0), spread: spread(), ...middle() };
         controls.turning = true;
         return;
       }
@@ -103,12 +114,26 @@ export function bindPointer(controls: Controls): void {
       if (cursor) {
         cursor = null;
         attention.over = null;
+        canvas.style.cursor = '';
       }
       return;
     }
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch) {
-      if (touches.size === 2) director.pinch(pinch.camera, spread() / pinch.spread);
+      if (touches.size === 2) {
+        const { x, y } = middle();
+        director.pinch(pinch.camera, spread() / pinch.spread, x - pinch.x, y - pinch.y);
+      }
+      e.stopImmediatePropagation();
+      return;
+    }
+    if ((e.buttons & 2 || (e.buttons & 1 && e.shiftKey)) && director.pan(e.movementX, e.movementY)) {
+      if (!panning) {
+        panning = true;
+        press = null;
+        controls.turning = true;
+        attention.drop();
+      }
       e.stopImmediatePropagation();
       return;
     }
@@ -133,6 +158,7 @@ export function bindPointer(controls: Controls): void {
     // The finger left after a pinch must not swing the camera.
     if (touches.size === 0) {
       pinch = null;
+      panning = false;
       controls.turning = false;
     }
   };
@@ -154,8 +180,10 @@ export function bindPointer(controls: Controls): void {
     // No click moves a part, so every one on the car may set the focus. An open card is closed first.
     if (!controls.fact) void app.focus?.at([e.clientX / canvas.clientWidth, e.clientY / canvas.clientHeight]);
     void clicked(e.clientX, e.clientY).then((target) => {
-      // Only its button moves a part. A click or tap on the part brings the button up.
-      attention.tap(target);
+      // Only its button moves a door, a lid or the wing. A click or tap on the part brings the button up.
+      // The start button, its cover, the paddles and the key R are keys: a click on them presses them.
+      if (controls.answers(target)) controls.activate(target);
+      else attention.tap(target);
       if (!target && controls.fact) controls.openFact(null);
       controls.changed();
       if (cursor) void refreshHover();
@@ -169,7 +197,10 @@ export function bindPointer(controls: Controls): void {
     cursor = null;
     attention.over = null;
   });
-  canvas.addEventListener('dblclick', () => { if (!controls.visible) controls.setVisible(true); });
+  canvas.addEventListener('dblclick', () => {
+    if (!controls.visible) controls.setVisible(true);
+    else director.recentre();
+  });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   addEventListener('wheel', (e) => {
@@ -185,6 +216,7 @@ export function bindPointer(controls: Controls): void {
     touches.clear();
     press = null;
     pinch = null;
+    panning = false;
     controls.turning = false;
   };
 }

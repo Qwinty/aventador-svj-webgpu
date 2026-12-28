@@ -25,16 +25,22 @@ const WHEELS = 'Building the wheels';
 const ENGINE = 'Building the V12 engine';
 const CABIN = 'Building the cabin';
 const BODY = 'Shaping the body';
+const SHADERS = 'Preparing your graphics card';
 const LIGHT = 'Setting the light';
 
 /** Shaders and everything else on the graphics card. It never comes as a step: whoever waits says himself that all is there. */
 const LAST = 'light';
+/** The three shaders that take longest, by the labels of their pipelines. The first picture waits for them, on a first visit for
+ *  seconds after the car is built. How long depends on the visitor's computer more than anything else here, so they get more of
+ *  the line than the laptop needs for them: it would stand at its end otherwise. */
+const COMPILED = ['shade paint', 'shade', 'reflected car'];
 /** Measured on the laptop, 2026-12-26, two visits each. After its last stage the body still gets its ray tree. */
 const BIG: Plans = {
   built: [
     ['brakes', 1.0, LOADING], ['monocoque', 1.1, LOADING], ['suspension', 1.6, ENGINE], ['engine_bay', 2.5, ENGINE], ['cutaway', 3.1, ENGINE],
     ['wheels', 3.3, WHEELS], ['shell', 5.0, CABIN], ['cockpit', 5.3, CABIN], ['front', 6.0, BODY], ['trunk', 6.8, BODY],
-    ['sides', 9.1, BODY], ['rear', 9.2, BODY], ['bay', 9.5, BODY], ['body', 11.1, 'Preparing the reflections'], [LAST, 13.2, LIGHT],
+    ['sides', 9.1, BODY], ['rear', 9.2, BODY], ['bay', 9.5, BODY], ['body', 11.1, 'Preparing the reflections'],
+    ['shade paint', 12.6, SHADERS], ['shade', 14.1, SHADERS], ['reflected car', 16.6, SHADERS], [LAST, 17.4, LIGHT],
   ],
   kept: [
     ...['brakes', 'monocoque', 'suspension', 'wheels', 'engine_bay', 'cutaway', 'cockpit', 'body'].map((name, i): Step => [name, 0.05 * (i + 1), LOADING]),
@@ -83,8 +89,10 @@ export class Way {
     this.report();
   }
 
-  /** A build group, a stage of the body, 'first picture' or 'first light'. */
+  /** A build group, a stage of the body, a pipeline, 'first picture' or 'first light'. */
   came(name: string): void {
+    // Most pipelines are no step, and telling of them would only set the line off anew.
+    if (this.come.has(name) || (name !== 'body' && !this.steps.some(([step]) => step === name) && !COMPILED.includes(name))) return;
     this.come.add(name);
     if (name === 'body') for (const stage of STAGES) this.come.add(stage);
     this.report();
@@ -99,7 +107,7 @@ export class Way {
 
   /** A kept car would be here by now: it is being built anew. */
   late(): void {
-    if (!this.kept || this.come.size > 0) return;
+    if (!this.kept || [...this.come].some((name) => !COMPILED.includes(name))) return;
     this.kept = false;
     this.base = this.next;
     this.steps = this.plan();
@@ -110,7 +118,7 @@ export class Way {
     const { parts } = this;
     const plans = parts === 'small' ? SMALL : parts === 'dark' ? DARK : BIG;
     const steps = this.kept ? plans.kept : plans.built;
-    return typeof parts !== 'string' ? steps.filter(([name]) => name === LAST || parts.includes(STAGES.includes(name) ? 'body' : name)) : steps;
+    return typeof parts !== 'string' ? steps.filter(([name]) => name === LAST || COMPILED.includes(name) || parts.includes(STAGES.includes(name) ? 'body' : name)) : steps;
   }
 
   private report(): void {

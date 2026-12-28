@@ -1,6 +1,6 @@
 // Real-time renderer: raster visibility with 4x MSAA, then compute shading. See shaders/realtime.wgsl.
 import { XRAY_ROLE } from '../generated/abi';
-import { Culling, PORTIONS } from './cull';
+import { type Counted, Culling, MIRRORED_PANE, PORTIONS } from './cull';
 import type { FrameTimer, Gpu } from './device';
 import type { DrawRange, Scene } from './scene';
 import { source } from './shaders';
@@ -17,8 +17,6 @@ const PASSED: GPUTextureFormat = 'rgba8unorm';
 /** Light of the panes. The mirror's keeps their distance in the alpha of what they let pass (`GLASS_FAR` in common.wgsl). */
 const paneLight = (device: GPUDevice): GPUTextureFormat => (device.features.has('rg11b10ufloat-renderable') ? 'rg11b10ufloat' : HDR);
 const MIRROR_MIPS = 5;
-/** Bits of the first instance that `glass_vertex` reads. */
-const GLASS = { mirrored: 0x80000000 } as const;
 /** `KEEP` in visibility.wgsl. */
 const KEEP = { opaque: 0, casing: 1, pane: 2 } as const;
 
@@ -37,13 +35,16 @@ export interface RealtimeFrame extends RealtimeOutput {
   imageDistance: GPUTextureView;
 }
 
+/** Goes over the picture of the car that the floor mirrors before the floor blurs it. */
+export type Mirrored = (picture: GPUTextureView, depth: GPUTextureView, width: number, height: number) => void;
+
 type ComputeName = 'planMirror' | 'layMirror' | 'shrink' | 'planShadows' | 'shadows' | 'probes' | 'fill' | 'blur' | 'soften' | 'settle'
   | 'plan' | 'shadePaint' | 'shade' | 'mirrorRays' | 'hits' | 'finish' | 'count';
 /** Work lists in the order of the counters in realtime.wgsl. */
 const LIST = { items: 0, rays: 1, thin: 2, shadows: 3, probes: 4, fills: 5, mirrorShadows: 6, painted: 7, others: 8, probeHits: 9, rayHits: 10, floorHits: 11, woven: 12, softPaint: 13, edgedPaint: 14 } as const;
 const COUNTER_BYTES = 16;
-/** A dispatch over an image, or over a list filled by an earlier pass. */
-type Work = [name: ComputeName, group: GPUBindGroup, width: number, height: number] | [name: ComputeName, group: GPUBindGroup, list: keyof typeof LIST];
+/** A dispatch over an image, over a list filled by an earlier pass, or over the mirror image if it shows anything. */
+type Work = [name: ComputeName, group: GPUBindGroup, width: number, height: number] | [name: ComputeName, group: GPUBindGroup, list: keyof typeof LIST | Counted];
 
 export class Realtime {
   private targets?: ReturnType<Realtime['allocate']>;
@@ -351,7 +352,7 @@ export class Realtime {
   }
 
   /** `steady` when frames are blended. */
-  frame(encoder: GPUCommandEncoder, timer: FrameTimer, inside: number, steady: Steady | null): RealtimeFrame {
+  frame(encoder: GPUCommandEncoder, timer: FrameTimer, inside: number, steady: Steady | null, mirrored: Mirrored | null = null): RealtimeFrame {
     if (this.shadows !== this.scene.shadows) {
       this.shadows = this.scene.shadows;
       this.resize(this.size.width, this.size.height);
@@ -400,8 +401,12 @@ export class Realtime {
       portion('early', 0);
       for (let k = 0; k < PORTIONS; k++) portion('late', k);
     };
+    const culls = this.culls || !this.whole.value;
     visibility('main');
-    if (this.quality.mirror) visibility('mirror');
+    if (this.quality.mirror) {
+      this.culling.findFloor(encoder, timer, culls);
+      visibility('mirror');
+    }
 
     const queue = this.gpu.bind('work lists', this.queueLayout, [t.counters, ...this.lists(encoder), t.rays, this.scene.shares.buffer ?? this.noShares]);
     encoder.copyBufferToBuffer(t.emptyCounters, 0, t.counters, 0, t.counters.size);
@@ -413,6 +418,7 @@ export class Realtime {
         pass.setPipeline(compute[name]);
         pass.setBindGroup(1, group);
         if (typeof size === 'string') pass.dispatchWorkgroupsIndirect(t.indirect, LIST[size] * COUNTER_BYTES);
+        else if (typeof size === 'object') pass.dispatchWorkgroupsIndirect(size.buffer, size.offset);
         else pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(height! / 8));
       }
       if (fillsLists) {
@@ -436,7 +442,11 @@ export class Realtime {
       pass.setPipeline(raster.glass);
       // In front of everything, and the shader sees to what stands before them (`shown_of` in glass.wgsl).
       if (this.scene.dissolving) pass.setViewport(0, 0, Math.ceil(width / (mirrored ? 2 : 1)), Math.ceil(height / (mirrored ? 2 : 1)), 1, 1);
-      this.draw(pass, mirrored, panes, mirrored ? GLASS.mirrored : 0);
+      if (mirrored && culls && this.gpu.device.features.has('indirect-first-instance')) {
+        pass.setBindGroup(0, this.scene.bindings);
+        pass.setIndexBuffer(this.scene.indexBuffer, 'uint32');
+        for (const d of this.scene.draws) if (d.inMirror && panes(d, XRAY_ROLE[d.part])) this.culling.drawPane(pass, d);
+      } else this.draw(pass, mirrored, panes, mirrored ? MIRRORED_PANE : 0);
       pass.end();
     };
     if (g) {
@@ -448,17 +458,18 @@ export class Realtime {
     // Without these rays their lists stay empty; on a phone an empty pass costs time too.
     const casts = this.shadows === 'rays';
     if (this.quality.mirror) {
-      dispatch('mirror plan', [['planMirror', mirror, mw, mh]], true);
+      dispatch('mirror plan', [['planMirror', mirror, this.culling.counted]], true);
       if (casts) {
         dispatch('mirror shadows', [['shadows', mirror, 'mirrorShadows']]);
         encoder.copyTextureToTexture({ texture: t.mirrorTexture }, { texture: t.mirrorShadowTexture }, [mw, mh]);
       }
-      dispatch('mirror shading', [['hits', mirror, 'floorHits'], ['layMirror', mirror, mw, mh]]);
+      dispatch('mirror shading', [['hits', mirror, 'floorHits'], ['layMirror', mirror, this.culling.counted]]);
       // Before the floor blurs it: behind the blur a lamp that one texel catches in one frame only is a blob that jumps.
       if (steady) {
         steady('floor', encoder, timer, t.mirrorIds, t.mirrorTop, t.mirrorShadow, mw, mh);
         encoder.copyTextureToTexture({ texture: t.mirrorShadowTexture }, { texture: t.mirrorTexture }, [mw, mh]);
       }
+      mirrored?.(t.mirrorTop, t.mirrorDepth, mw, mh);
       dispatch('mirror shrink', t.groups.shrink.map((g, i): Work => ['shrink', g, mw >> (i + 1), mh >> (i + 1)]));
     }
     // Of the half-resolution images baked shade needs only the shadow on a matte floor.

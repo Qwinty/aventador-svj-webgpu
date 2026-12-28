@@ -2,6 +2,7 @@
 import { expect, test } from 'bun:test';
 import { PART_COUNT, PartId } from '../generated/abi';
 import { targetInBoxes } from './boxes';
+import { onReverseKey, REVERSE_KEY } from './targets';
 
 const camera = { eye: [5, 1, 0], target: [0, 1, 0], up: [0, 1, 0], fovYDeg: 40 };
 const range = (part, min, max) => ({ part, min, max });
@@ -31,4 +32,16 @@ test('the open engine bay still answers for the cover that is gone', () => {
   pose.set([1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0.33, -0.95, 1], PartId.EngineDeck * 16);
   expect(targetInBoxes({ camera: above, pose }, cover, 0.5, 0.5, 16 / 9)).toBe('deck');
   expect(targetInBoxes({ camera: above, pose }, cover, 0.02, 0.5, 16 / 9)).toBeNull();
+});
+
+test('the key R of the console has a box of its own, on the lift too', () => {
+  const pose = rest();
+  const [x, y, z] = REVERSE_KEY.min.map((v, i) => (v + REVERSE_KEY.max[i]) / 2);
+  const seat = (up) => ({ eye: [0.37, 0.98 + up, -0.25], target: [x, y + up, z], up: [0, 1, 0], fovYDeg: 60 });
+  expect(targetInBoxes({ camera: seat(0), pose }, ranges, 0.5, 0.5, 16 / 9)).toBe('reverse');
+  pose[PartId.InteriorStatic * 16 + 13] = 0.15;
+  expect(targetInBoxes({ camera: seat(0.15), pose }, ranges, 0.5, 0.5, 16 / 9)).toBe('reverse');
+  expect(targetInBoxes({ camera: seat(0), pose }, ranges, 0.5, 0.5, 16 / 9)).toBeNull();
+  expect(onReverseKey(PartId.InteriorStatic, [x, y, z])).toBe(true);
+  expect(onReverseKey(PartId.InteriorStatic, [-x, y, z])).toBe(false);
 });

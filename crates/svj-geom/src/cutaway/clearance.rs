@@ -188,8 +188,9 @@ fn linked(a: u16, b: u16) -> bool {
         return true;
     }
     // Both turn with the wheel: a driveshaft and the housing of its inner joint.
-    let joint = |a: u16, b: u16| (0..2).any(|i| a == PartId::Halfshaft.nth(2 + i).0 && b == PartId::RearFinalDrive.nth(3 + i).0 || a == PartId::Halfshaft.nth(i).0 && b == PartId::FrontAxleFlange.nth(i).0);
-    is(a, PartId::TimingChain, 12) && is(b, PartId::TimingChain, 12) || joint(a, b) || joint(b, a)
+    let joint = |a: u16, b: u16| (0..2).any(|i| a == PartId::Halfshaft.nth(2 + i).0 && b == PartId::RearAxleFlange.nth(i).0 || a == PartId::Halfshaft.nth(i).0 && b == PartId::FrontAxleFlange.nth(i).0);
+    // The wheels sit on the splines of the side shaft and turn with it.
+    is(a, PartId::TimingChain, 12) && is(b, PartId::TimingChain, 12) || joint(a, b) || joint(b, a) || pair(PartId::RearShaft, PartId::RearShaftGears)
 }
 
 /// Steps the crank through two turns; every pair of the kept parts is watched.
@@ -253,6 +254,8 @@ fn gears_mesh_without_touching() {
             || is(p.0, PartId::ShiftRod, 4)
             || is(p.0, PartId::GearSleeve, 12)
             || is(p.0, PartId::RearFinalDrive, 5)
+            || is(p.0, PartId::RearShaft, 4)
+            || is(p.0, PartId::ClutchRelease, 2)
             || [
                 PartId::GearInputShaft, PartId::GearOutputShaft, PartId::ClutchFlywheel, PartId::ClutchDiscs, PartId::ClutchPlate, PartId::Crankshaft, PartId::EngineInternalStatic, PartId::GearboxCasing, PartId::ReverseIdler, PartId::PropShaft, PartId::HaldexClutch, PartId::FrontInputShaft, PartId::FrontDiffInternals,
             ]
@@ -268,7 +271,7 @@ fn gears_mesh_without_touching() {
         s.clutch = [(k % 3) as f32 * 0.5];
         s.wheel_angle = [k as f32 * 0.217; 4];
         svj_sim::powertrain::show_shift(&mut s, (k + 4) % 9 - 1, k % 9 - 1, if k < 9 { 1.0 } else { [0.12, 0.42, 0.60][k as usize % 3] });
-        bad.extend(report(&format!("step {k}"), &clashes(&posed(&rest, &s), |_, _| true)));
+        bad.extend(report(&format!("step {k}"), &clashes(&posed(&rest, &s), |a, b| !linked(a, b))));
     }
     assert!(bad.is_empty(), "{} clashes\n{}", bad.len(), bad[..bad.len().min(40)].join("\n"));
 }
@@ -303,15 +306,26 @@ const FIXED: [PartId; 15] = [
 
 /// Where a shaft runs through a wall that is modelled closed: the seal sits there.
 fn sealed(a: u16, b: u16, p: Vec3) -> bool {
-    use svj_core::hardpoints::{FRONT_DIFF, REAR, REAR_FINAL_DRIVE};
+    use svj_core::hardpoints::{FRONT_DIFF, REAR, REAR_FINAL_DRIVE, REAR_PINION};
     let round = |c: Vec3, r: f32| (p.y - c.y).hypot(p.z - c.z) < r;
     let any = |first: PartId, n: usize| is(a, first, n) || is(b, first, n);
     let casing = any(PartId::EngineCasing, 1) || any(PartId::DrivelineStatic, 1);
+    let pinion = |r: f32| (p.x - REAR_PINION[0]).hypot(p.y - REAR_PINION[1]) < r;
     casing
-        && (any(PartId::RearFinalDrive, 5) && (round(REAR_FINAL_DRIVE, 0.012) || round(REAR.halfshaft_inboard, 0.016))
+        && (any(PartId::RearPinion, 1) && pinion(0.014)
+            || any(PartId::RearFinalDrive, 5) && (round(REAR_FINAL_DRIVE, 0.012) || round(REAR.halfshaft_inboard, 0.016))
             || any(PartId::FrontDiffInternals, 1) && round(FRONT_DIFF, 0.022)
             || any(PartId::AccessoryDrive, 2) && p.x.hypot(p.y - svj_core::crank::CRANK_Y) < 0.013
             || any(PartId::FrontInputShaft, 1) && (p.x - FRONT_DIFF.x).hypot(p.y - FRONT_DIFF.y) < 0.014)
+}
+
+/// Where the brake hydraulics (`brake_lines.rs`) are bolted on: feet and shelves on the tub's front wall, clips along the
+/// tunnel and on the rear rail, brackets of the front hoses. Anywhere else a pipe may touch nothing.
+fn bolted(a: u16, b: u16, p: Vec3) -> bool {
+    let to = |part: PartId| (a, b) == (part.0.min(PartId::SuspensionStatic.0), part.0.max(PartId::SuspensionStatic.0));
+    to(PartId::Tub) && (p.z - 1.034).abs() < 0.006
+        || to(PartId::TubTunnel) && [0.78f32, 0.36, -0.04, -0.46].iter().any(|z| (p.z - z).abs() < 0.008)
+        || to(PartId::MonocoqueStatic) && ((p.z + 0.720).abs() < 0.008 || (p.x.abs() - 0.354).abs() < 0.004 && (p.z - 1.569).abs() < 0.020)
 }
 
 #[test]
@@ -320,12 +334,29 @@ fn nothing_moving_touches_its_surroundings_at_rest() {
     let fixed = |p: u16| FIXED.iter().any(|f| f.0 == p);
     let mut hits = clashes(&all, |a, b| !linked(a, b) && !SEATED.contains(&(PartId(a), PartId(b))));
     for (&(a, b), points) in &mut hits {
-        points.retain(|p| !sealed(a, b, p.0));
+        points.retain(|p| !sealed(a, b, p.0) && !bolted(a, b, p.0));
     }
     hits.retain(|_, points| !points.is_empty());
     // Joints inside the suspension are the business of its own tests.
     let own = |p: u16| (PartId::Crankshaft.0..=PartId::HaldexClutch.0).contains(&p) && p != PartId::SteeringRack.0 || p >= PartId::ReverseIdler.0 || (fixed(p) && p != PartId::SuspensionStatic.0);
     let bad = report("rest", &hits.into_iter().filter(|&((a, b), _)| own(a) || own(b)).collect());
+    assert!(bad.is_empty(), "{} clashes\n{}", bad.len(), bad.join("\n"));
+}
+
+/// What rolls with the engine against the cabin, the tub's tunnel and the bay: there are only millimetres round the bell and the
+/// open shaft.
+#[test]
+fn bell_and_side_shaft_are_clear_when_the_engine_rolls() {
+    use BuildGroup::*;
+    let ours = |p: u16| p == PartId::GearboxCasing.0 || is(p, PartId::RearShaft, 1) || is(p, PartId::RearAxleFlange, 2);
+    // The tail of the gearbox and what is behind it; hoses and mounts are bolted to both sides.
+    let rest: Vec<Tri> = soup(&[Cutaway, EngineBay, Monocoque, Suspension, Cockpit], |_| true).into_iter().filter(|t| t.p.iter().all(|p| p.z < -0.50 || !ours(t.part)) && !is(t.part, PartId::Halfshaft, 4)).collect();
+    let rest = around(rest, ours);
+    let mut bad = Vec::new();
+    for roll in [-0.03, 0.0, 0.03] {
+        let s = AudioStateSnapshot { engine_roll: [roll], ..Default::default() };
+        bad.extend(report(&format!("roll {roll}"), &clashes(&posed(&rest, &s), |a, b| ours(a) != ours(b) && !linked(a, b))));
+    }
     assert!(bad.is_empty(), "{} clashes\n{}", bad.len(), bad.join("\n"));
 }
 

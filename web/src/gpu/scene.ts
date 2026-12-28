@@ -4,7 +4,7 @@ import { MaterialId, PART_COUNT, VERTEX_STRIDE, XRAY_ROLE } from '../generated/a
 import { CLUSTER_WORDS } from './clusters';
 import { bareness, halfThere, piecesGone, seatsOf, type Presence, type Seats } from '../departure';
 import { pause, type Gpu } from './device';
-import { FRAME_WORDS, JITTER_AT, Lamps, LIGHT_POINT_BYTES, LIGHT_POINTS, MATERIAL_BYTES, PACE_AT, PAINT_ROWS, QUALITY_AT, SEATS_AT, writeFrame } from './frame';
+import { FRAME_WORDS, GEAR_AT, JITTER_AT, Lamps, LIGHT_POINT_BYTES, LIGHT_POINTS, MATERIAL_BYTES, PACE_AT, PAINT_ROWS, QUALITY_AT, SEATS_AT, writeFrame } from './frame';
 import { outOfView, shifted, type CameraFrame } from './math';
 import { source } from './shaders';
 import { HIGH_QUALITY, type Quality } from '../picture/levels';
@@ -181,9 +181,10 @@ export class Scene {
     for (let i = 0; i < group.indices.length; i++) group.indices[i] += this.vertexCount;
     this.indexBuffer = gpu.longer('indices', this.indexBuffer, group.indices.byteLength, STORAGE | INDEX | COPY_SRC, free);
     queue.writeBuffer(this.indexBuffer, triangles * 12, group.indices);
+    this.trees.readFrom(this.vertices, this.indexBuffer);
     this.rebind();
     await turn();
-    const meet = await this.trees.extend(group, triangles, this.vertices, this.indexBuffer, () => this.rebind(), turn);
+    const meet = await this.trees.extend(group, triangles, () => this.rebind(), turn);
     for (let i = 3; i < group.clusters.length; i += CLUSTER_WORDS) group.clusters[i] += triangles;
     this.clusters = gpu.longer('clusters', this.clusters, group.clusters.byteLength, STORAGE | COPY_SRC);
     queue.writeBuffer(this.clusters, clusters * CLUSTER_WORDS * 4, group.clusters);
@@ -217,7 +218,7 @@ export class Scene {
   update(input: FrameInput, still: CameraFrame, width: number, height: number, seeThrough: boolean, { jitter, index, pace, swift }: Shift = NO_SHIFT): void {
     const camera = shifted(still, jitter, width, height);
     const { queue } = this.gpu.device;
-    this.trees.advance();
+    if (this.trees.advance()) this.rebind();
     const { presence } = input;
     const { tlas } = this;
     const inside = input.view.body?.inside ?? 0;
@@ -254,6 +255,7 @@ export class Scene {
     const reflections = this.dissolving ? Math.min(this.quality.reflections, 1) : this.quality.reflections;
     this.wordsU32.set([{ off: 0, rays: 1, baked: 2 }[this.shadows], reflections, surfaces], QUALITY_AT);
     w[QUALITY_AT + 3] = bareness(view.body);
+    w[GEAR_AT] = this.lamps.gear(input.live.gear);
     w[PACE_AT] = pace;
     w[PACE_AT + 1] = swift;
     queue.writeBuffer(this.frameBuffer, 0, w);

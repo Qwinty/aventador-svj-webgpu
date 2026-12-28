@@ -9,7 +9,7 @@ use crate::hardware::*;
 use crate::MeshBuffer;
 use glam::{Vec2, Vec3};
 use svj_core::dims::{FRONT_AXLE_Z, REAR_AXLE_Z};
-use svj_core::{MaterialId as M, PartId as P, SurfaceVertex};
+use svj_core::{lift, MaterialId as M, PartId as P, SurfaceVertex};
 
 const PART: P = P::UnderbodyStatic;
 /// Steps round the wheel between the grooves of a liner, in degrees.
@@ -181,7 +181,7 @@ fn floor(m: &mut MeshBuffer) {
     for (z1, z0) in bays {
         let (z1, z0) = (z1 - GAP, z0 + GAP);
         plate(m, carbon, &[v2(GAP * 0.4, z0), v2(0.330 - GAP, z0), v2(0.330 - GAP, z1), v2(GAP * 0.4, z1)], &[]);
-        let jack = [-0.250, 0.480].iter().filter(|z| (z0..z1).contains(*z)).map(|&z| (v2(0.740, z), 0.0350)).collect::<Vec<_>>();
+        let jack = lift::POINTS.iter().filter(|p| (z0..z1).contains(&p.z)).map(|p| (v2(p.x, p.z), 0.0350)).collect::<Vec<_>>();
         let mut outer = vec![v2(0.330 + GAP, z0), v2(0.850, z0), v2(0.850, z1)];
         if z1 > 0.9 {
             // Forward to the liner, beside the plate of the nose.

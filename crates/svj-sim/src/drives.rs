@@ -68,6 +68,11 @@ pub fn chain_wheels(bank: usize) -> [(Vec2, (usize, f32)); 3] {
 pub fn chain_run(bank: usize, i: usize) -> [Vec2; 2] {
     let w = chain_wheels(bank);
     let ((a, (_, ra)), (b, (_, rb))) = (w[i], w[(i + 1) % 3]);
+    tangent((a, ra), (b, rb))
+}
+
+/// Line that leaves a wheel turning counter-clockwise and meets the next one; a negative radius turns the other way.
+fn tangent((a, ra): (Vec2, f32), (b, rb): (Vec2, f32)) -> [Vec2; 2] {
     let d = b - a;
     let sin = (ra - rb) / d.length();
     let d = d.normalize();
@@ -75,23 +80,57 @@ pub fn chain_run(bank: usize, i: usize) -> [Vec2; 2] {
     [a + n * ra, b + n * rb]
 }
 
-/// Pulleys of the belt: centre and running radius of water pump, crank, alternator, climate compressor.
-pub const PULLEYS: [(Vec2, f32); 4] = [(v2(0.0, 0.613), 0.0480), (v2(0.0, CRANK_Y), 0.0600), (v2(-0.170, 0.530), 0.0300), (v2(0.170, 0.530), 0.0400)];
+/// Pulleys of the belt: centre and running radius of steering pump, crank, alternator, climate compressor (plate 145 03). The
+/// pump turns 7 times for 6 of the crank: its three bolts stand as before when the crank's angle starts over.
+pub const PULLEYS: [(Vec2, f32); 4] = [(v2(0.0, 0.613), 0.36 / 7.0), (v2(0.0, CRANK_Y), 0.0600), (v2(-0.170, 0.530), 0.0300), (v2(0.170, 0.530), 0.0400)];
+
+/// Smooth rollers of the belt: centre, running radius, and which way they turn: 1 with the crank (inside the belt), -1
+/// against it. All three press on its back: guide on the right, guide on the left, and the tensioner on the slack side behind
+/// the crank, which turns towards the compressor.
+pub const ROLLERS: [(Vec2, f32, f32); 3] = [(v2(-0.0940, 0.6000), 0.0240, -1.0), (v2(0.0940, 0.6000), 0.0240, -1.0), (v2(0.1180, 0.3960), 0.0240, -1.0)];
+
+/// Belt over the running radius of a ribbed pulley: valleys between its ribs, and its back. As much air is left on a roller.
+pub const BELT: [f32; 2] = [0.0002, 0.0032];
+
+/// What the belt runs round, in its order, counter-clockwise seen from the nose: centre, running radius, 1 inside, -1 on its back.
+pub fn belt_wheels() -> [(Vec2, f32, f32); 7] {
+    let [pump, crank, alternator, compressor] = PULLEYS.map(|(c, r)| (c, r, 1.0));
+    [crank, ROLLERS[2], compressor, ROLLERS[1], pump, ROLLERS[0], alternator]
+}
+
+/// Radius of the belt round a wheel at height `d` over the running surface of the ribbed pulleys, negative on its back.
+pub fn belt_radius((_, r, side): (Vec2, f32, f32), d: f32) -> f32 {
+    if side > 0.0 { r + d } else { d - r - BELT[0] - BELT[1] }
+}
+
+/// Straight run of the belt at height `d` from wheel `i` to the next one.
+pub fn belt_run(i: usize, d: f32) -> [Vec2; 2] {
+    let w = belt_wheels();
+    let (a, b) = (w[i], w[(i + 1) % w.len()]);
+    tangent((a.0, belt_radius(a, d)), (b.0, belt_radius(b, d)))
+}
+
+/// Turns of the coolant pump for one of the crank. A guess; whole or half numbers keep the wrap of the crank's angle unseen.
+pub const COOLANT_PUMP_TURNS: f32 = 1.0;
 
 /// Third gear of reverse, between the two others, in the plane of the gearbox shafts.
-pub const REVERSE_IDLER: Vec2 = v2(0.03654, 0.27912);
+pub const REVERSE_IDLER: Vec2 = v2(0.03442, 0.28035);
 pub const REVERSE_IDLER_TEETH: usize = 14;
 
-/// Rear axle: bevel pinion 15 → crown wheel 30 under the crank, then 22 → 39 up to the driveshafts. Together 3.545: the
-/// factory's 2.867 with the step `dims::REAR_STEP`.
-pub const CROWN_TEETH: [usize; 2] = [15, 30];
+/// From the gearbox output three equal wheels carry the drive out to the open shaft on the right; the pair at its tail end is
+/// the step `dims::REAR_STEP`.
+pub const SIDE_TEETH: usize = 21;
+pub const STEP_TEETH: [usize; 2] = [21, 26];
+/// Rear axle: bevel pinion 13 → crown wheel 21 under the crank, then 22 → 39 up to the driveshafts: the factory's 2.867 (2.864
+/// here, so that the whole way with the step is 39 to 11 and all wheels stand alike when the wheels' angle starts over).
+pub const CROWN_TEETH: [usize; 2] = [13, 21];
 pub const DROP_TEETH: [usize; 2] = [22, 39];
 /// Front axle: bevel pinion and crown wheel, 3.273.
 pub const FRONT_BEVEL_TEETH: [usize; 2] = [11, 36];
 
 /// Turns of the gearbox output for one of the rear wheels.
 pub fn rear_turns() -> f64 {
-    (CROWN_TEETH[1] * DROP_TEETH[1]) as f64 / (CROWN_TEETH[0] * DROP_TEETH[0]) as f64
+    [STEP_TEETH, CROWN_TEETH, DROP_TEETH].map(|[driver, driven]| driven as f64 / driver as f64).iter().product()
 }
 
 fn about_z(at: Vec2, angle: f32) -> Mat4 {
@@ -135,15 +174,25 @@ pub fn pose(s: &AudioStateSnapshot, mut set: impl FnMut(PartId, Mat4)) {
     // The belt is smooth outside and its ribs run lengthwise: moving, it looks the same.
     set(PartId::AccessoryDrive.nth(4), mounts);
 
+    for (i, (c, r, way)) in ROLLERS.into_iter().enumerate() {
+        set(PartId::BeltRoller.nth(i), mounts * about_z(c, way * theta * PULLEYS[1].1 / r));
+    }
+    set(PartId::CoolantPumpShaft, mounts * about_z(Vec2::from(hp::COOLANT_PUMP), theta * COOLANT_PUMP_TURNS));
+
     let driver = GEAR_TEETH[0][0] as f32;
     set(PartId::ReverseIdler, mounts * about_z(REVERSE_IDLER, -s.input_theta[0] * driver / REVERSE_IDLER_TEETH as f32));
 
     final_drives(s, &mounts, &mut set);
 
     set(PartId::ExhaustHeaders, mounts);
+    // One end rolls with the engine, the other stands still.
+    let mut flexible = |part: PartId, [engine, body]: [Vec3; 2]| set(part, carry(engine, body, mounts.transform_point3(engine), body));
     for i in 0..2 {
-        let [engine, body] = hp::EXHAUST_FLEX_L.map(|p| hp::mirror(p, hp::corner_side(i)));
-        set(PartId::ExhaustFlex.nth(i), carry(engine, body, mounts.transform_point3(engine), body));
+        flexible(PartId::ExhaustFlex.nth(i), hp::EXHAUST_FLEX_L.map(|p| hp::mirror(p, hp::corner_side(i))));
+        flexible(PartId::CoolantHose.nth(i), hp::COOLANT_HOSES[i]);
+    }
+    for (i, ends) in hp::OIL_HOSES.into_iter().enumerate() {
+        flexible(PartId::OilHose.nth(i), ends);
     }
 }
 
@@ -164,12 +213,24 @@ fn final_drives(s: &AudioStateSnapshot, mounts: &Mat4, mut set: impl FnMut(PartI
     }
     set(PartId::FrontInputShaft, about_z(hp::HALDEX.truncate(), front));
 
+    // Three equal wheels in a row: the shaft turns with the gearbox output, the idler between them against it.
+    let side = *mounts * about_z(Vec2::from(hp::REAR_SHAFT), output);
+    set(PartId::RearShaft, side);
+    set(PartId::RearShaftGears, side);
+    set(PartId::RearStepIdler, *mounts * about_z(Vec2::from(hp::REAR_STEP_IDLER), -output));
+    let [driver, driven] = STEP_TEETH.map(|n| n as f32);
+    // From the axle, not from `output`: that starts over after every turn, and this wheel is not at a whole turn then.
+    let pinion = (rear * rear_turns() as f32 * driver / driven) % TAU;
+    set(PartId::RearPinion, *mounts * about_z(Vec2::from(hp::REAR_PINION), pinion));
+
     let drop = DROP_TEETH[1] as f32 / DROP_TEETH[0] as f32;
     let under = |angle: f32| *mounts * rotate_about(hp::REAR_FINAL_DRIVE, Vec3::X, -angle * drop);
     set(PartId::RearFinalDrive, under(rear));
     for i in 0..2 {
         let wheel = s.wheel_angle[2 + i] + s.shaft_twist[0];
         set(PartId::RearFinalDrive.nth(1 + i), under(wheel));
-        set(PartId::RearFinalDrive.nth(3 + i), *mounts * rotate_about(hp::REAR.halfshaft_inboard, Vec3::X, wheel));
+        let axle = *mounts * rotate_about(hp::REAR.halfshaft_inboard, Vec3::X, wheel);
+        set(PartId::RearFinalDrive.nth(3 + i), axle);
+        set(PartId::RearAxleFlange.nth(i), axle);
     }
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { COMES, depart, DEPARTURE_S, LEAVES, PIECE_OF, piecesGone, seatsOf } from './departure';
+import { COMES, depart, DEPARTURE_S, LEAVES, PIECE_OF, piecesGone, seatsOf, TUB_PARTS } from './departure';
 import { MOVES_WITH, PART_COUNT, PartId } from './generated/abi';
 
 const rest = () => {
@@ -27,7 +27,7 @@ test('at the end everything of the body is gone and the mechanics stand where th
       const pose = rest();
       const presence = depart(pose, { way, gone: 1, tub, inside: 0 });
       for (let part = 0; part < PART_COUNT; part++) {
-        const leaves = LEAVES.has(part) && !(tub && (part === PartId.Tub || part === PartId.TubTunnel || part === PartId.TubShell));
+        const leaves = LEAVES.has(part) && !(tub && TUB_PARTS.has(part));
         expect(presence.parts[part]).toBe(leaves ? 0 : 1);
         expect(pose[part * 16 + 15]).toBe(leaves ? 0 : 1);
       }
@@ -113,4 +113,17 @@ test('the four seats together show exactly what is left of every part, on the wh
   }
   const { shares, shows } = seatsOf(depart(rest(), { way: 'apart', gone: 1, tub: true, inside: 0.4 }));
   expect(shares.reduce((sum, share, k) => sum + ((shows[PartId.GearboxCasing] >> k) & 1 ? share : 0), 0)).toBeCloseTo(0.6, 6);
+});
+
+test('the tub alone fades once the body is gone, and leaves nothing behind', () => {
+  const at = (tubGone, tub = false) => { const pose = rest(); return { pose, ...depart(pose, { way: 'apart', gone: 1, tub, tubGone, inside: 0 }) }; };
+  const shares = [0, 0.25, 0.5, 0.75, 1].map((t) => at(t).parts[PartId.Tub]);
+  expect(shares[0]).toBe(1);
+  expect(shares[4]).toBe(0);
+  shares.slice(1).forEach((share, i) => expect(share).toBeLessThan(shares[i]));
+  expect(at(0).stay).not.toBe(0);
+  expect(at(0.5).stay).toBe(0);
+  expect(at(0.5).pose[PartId.Tub * 16 + 15]).toBe(1);
+  expect(at(1).pose[PartId.Tub * 16 + 15]).toBe(0);
+  expect(at(0.5).pose[PartId.DoorL * 16 + 15]).toBe(0);
 });

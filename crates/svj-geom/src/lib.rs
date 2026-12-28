@@ -2,6 +2,7 @@
 //! Module ownership: docs/ORCHESTRATION.md §2. This file, `mesh.rs` and `pack.rs` are the
 //! coordinator's; owners fill in their own module's `build`.
 pub mod body;
+mod brake_lines;
 pub mod brakes;
 pub mod buried;
 pub mod cockpit;
@@ -9,6 +10,7 @@ pub mod cutaway;
 pub mod door_opening;
 pub mod engine_bay;
 pub mod hardware;
+mod lift;
 pub mod mesh;
 pub mod monocoque;
 pub mod pack;
@@ -65,7 +67,10 @@ pub fn build_group(group: BuildGroup) -> MeshBuffer {
         BuildGroup::TestRig => test_rig::build(&mut m),
         BuildGroup::Wheels => wheels::build(&mut m),
         BuildGroup::Brakes => brakes::build(&mut m),
-        BuildGroup::Suspension => suspension::build(&mut m),
+        BuildGroup::Suspension => {
+            suspension::build(&mut m);
+            lift::build(&mut m);
+        }
         BuildGroup::Body => body::build(&mut m),
         BuildGroup::EngineBay => engine_bay::build(&mut m),
         BuildGroup::Monocoque => monocoque::build(&mut m),

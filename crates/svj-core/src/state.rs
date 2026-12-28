@@ -66,6 +66,8 @@ words! {
         room_amount: f32[1],
         /// 0 off .. 1 on: the lamps in the cabin, already faded by the interaction layer.
         cabin_light: f32[1],
+        /// The studio's lift, see `lift`: 0 the car stands on its wheels .. 1 held up.
+        lift: f32[1],
     }
 }
 

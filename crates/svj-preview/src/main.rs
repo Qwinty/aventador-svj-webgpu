@@ -21,7 +21,7 @@
 //!   --exposure EV (0)       +1 doubles the brightness      --bg 0..1   background grey      --floor mirror|none
 //!   --noise N (0.08)        each pixel is sampled until its relative error is below N, or --max-spp (64) is reached.
 //!                           For a clean close-up: --noise 0.03 --max-spp 256. --spp N (16) is the minimum per pixel.
-//!   --pose door=1,deck=1,hood=1,xray=1,theta=RAD,steer=RAD,cover=1,ala=1,travel=METRES
+//!   --pose door=1,deck=1,hood=1,xray=1,theta=RAD,steer=RAD,cover=1,ala=1,raise=1,travel=METRES
 //!                           also wheel=RAD,lean=METRES,dive=METRES,lift=1,speed=KMH,roll=RAD,gear=N and more, see `set_pose_keys`
 //!   --only PART,PART        by part name (e.g. Piston,Crankshaft); --hide PART,PART
 use glam::{Vec2, Vec3};

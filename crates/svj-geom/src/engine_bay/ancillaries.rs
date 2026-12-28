@@ -1,83 +1,28 @@
-//! Everything bolted round the engine: serpentine drive, pumps, reservoir, caps, hoses, looms.
-use super::{even, PATH_STEP, ROUND_LARGE, ROUND_PIPE};
+//! Bolted round the engine: thermostat, steering reservoir, caps, hoses. The belt end is in `belt.rs` and `tail.rs`.
+use super::belt::{PUMP_PRESSURE, PUMP_SUCTION};
+use super::{even, PATH_STEP, ROUND_PIPE};
 use crate::hardware::*;
 use crate::MeshBuffer;
 use core::f32::consts::{PI, TAU};
 use glam::{Mat4, Vec2, Vec3};
 use svj_core::hardpoints::v;
 use svj_core::{MaterialId as M, PartId};
-use svj_sim::drives::PULLEYS;
 
 const PART: PartId = PartId::EngineExternal;
-/// Belt plane: front edge and width.
-const BELT_Z: f32 = -1.3840;
-const BELT_W: f32 = 0.0200;
-/// Tail faces of water pump and crank, where the pulley shafts start. Alternator and compressor stand behind the belt.
-const NOSES: [f32; 2] = [-1.3780, -1.3540];
-
-/// Local +Z towards the tail, local X = car −X.
-fn tailwards(x: f32, y: f32, z: f32) -> Mat4 {
-    Mat4::from_translation(v(x, y, z)) * Mat4::from_rotation_y(PI)
-}
 
 pub fn build(m: &mut MeshBuffer) {
-    belt_drive(m);
-    water_pump(m);
+    thermostat(m);
     reservoir(m);
     steering_lines(m);
     plumbing(m);
 }
 
-fn belt_drive(m: &mut MeshBuffer) {
-    let part = PartId::AccessoryDrive;
-    let run = |d: f32| hull(&PULLEYS.map(|(c, r)| (c, r + d)), 72);
-    let at = Mat4::from_translation(Vec3::Z * (BELT_Z - BELT_W));
-    extrude(m, Surf::new(M::RubberSeal, part.nth(PULLEYS.len())), at, &run(0.0044), &[run(0.0002)], BELT_W, 0.0008);
-    for (i, (c, r)) in PULLEYS.into_iter().enumerate() {
-        let s = Surf::new(M::HardwareBlackOxide, part.nth(i));
-        let f = tailwards(c.x, c.y, BELT_Z + 0.0020);
-        let w = BELT_W + 0.0040;
-        // Grooved rim, dished web, hub.
-        let mut p = vec![v2(0.0, 0.0), v2(r + 0.0010, 0.0), v2(r + 0.0010, 0.0012)];
-        for k in 0..6 {
-            let z = 0.0020 + k as f32 * (w - 0.0040) / 6.0;
-            p.extend([v2(r - 0.0018, z + 0.0004), v2(r, z + 0.0014), v2(r, z + 0.0022)]);
-        }
-        p.extend([v2(r - 0.0012, w - 0.0034), v2(r - 0.0012, w - 0.0014), v2(r + 0.0010, w - 0.0010), v2(r + 0.0010, w), v2(r - 0.0050, w), v2(r - 0.0070, w - 0.0110), v2(0.0160, w - 0.0080), v2(0.0150, w - 0.0010), v2(0.0, w - 0.0010)]);
-        lathe(m, s, f, &p, 64);
-        // Shaft into the nose of the machine it drives.
-        if i >= NOSES.len() {
-            pin(m, s.with(M::SteelPolished), tailwards(c.x, c.y, BELT_Z - 0.0100), 0.0120, 0.0466, 0.0, 28);
-            hex_bolt(m, s.with(M::HardwareZinc), axis(v(c.x, c.y, BELT_Z + 0.0020), Vec3::Z), 0.0150, true);
-        } else {
-            pin(m, s.with(M::SteelPolished), tailwards(c.x, c.y, NOSES[i] - 0.0001), 0.0120, NOSES[i] - BELT_Z, 0.0, 28);
-            hex_bolt(m, s.with(M::HardwareZinc), shift(f, 0.0, 0.0, w - 0.0010), 0.0150, true);
-            for k in 0..6 {
-                let a = k as f32 / 6.0 * TAU;
-                let q = r * 0.52;
-                socket_bolt(m, s.with(M::HardwareZinc), shift(f, a.cos() * q, a.sin() * q, w - 0.0100), 0.0040);
-            }
-        }
-    }
-}
-
-/// Cast pump between the timing covers with its outlet necks.
-fn water_pump(m: &mut MeshBuffer) {
+/// Thermostat housing over the steering pump, on a foot that stands in the vee, where the water leaves the block (plate 121 01).
+fn thermostat(m: &mut MeshBuffer) {
     let s = Surf::new(M::AluminumCast, PART);
-    let c = PULLEYS[0].0;
-    let f = tailwards(c.x, c.y, -1.3090);
-    let body = [
-        (v2(0.0, 0.0), 0.0), (v2(0.0490, 0.0), 0.002), (v2(0.0490, 0.0120), 0.002), (v2(0.0440, 0.0160), 0.004), (v2(0.0420, 0.0360), 0.005), (v2(0.0260, 0.0460), 0.004), (v2(0.0220, 0.0670), 0.002), (v2(0.0, 0.0690), 0.0),
-    ];
-    lathe(m, s, f, &fillet(&body, 3, false), ROUND_LARGE);
-    for i in 0..6 {
-        let a = i as f32 / 6.0 * TAU + 0.3;
-        let e = v2(a.cos(), a.sin());
-        pin(m, s, shift(f, e.x * 0.0455, e.y * 0.0455, 0.0), 0.0080, 0.0180, 0.0020, 20);
-        hex_bolt(m, s.with(M::HardwareZinc), shift(f, e.x * 0.0455, e.y * 0.0455, 0.0180), 0.0080, true);
-        sweep(m, s, &[f.transform_point3((e * 0.0250).extend(0.0450)), f.transform_point3((e * 0.0410).extend(0.0330))], &rect(0.0045, 0.0080, 0.0010), f.transform_vector3(e.extend(0.4)));
-    }
-    // Thermostat housing on top with one neck to either side.
+    sweep(m, s, &bend(&[v(0.0, 0.5280, -1.2560), v(0.0, 0.5900, -1.2780), v(0.0, 0.6450, -1.3080)], 0.0300, 5), &rect(0.0440, 0.0300, 0.0100), Vec3::Z);
+    bevel_box(m, s, Mat4::from_translation(v(0.0, 0.5300, -1.2580)), Vec3::new(0.0500, 0.0100, 0.0380), 0.0020);
+    // One neck to either side.
     let t = v(0.0, 0.6650, -1.3180);
     bevel_box(m, s, Mat4::from_translation(t - Vec3::Y * 0.010), Vec3::new(0.0640, 0.0460, 0.0400), 0.0060);
     for (d, len) in [(v(-0.90, 0.35, -0.25), 0.046), (v(0.92, 0.30, -0.10), 0.040)] {
@@ -112,10 +57,14 @@ pub fn filler_cap(m: &mut MeshBuffer, at: Mat4, part: PartId) {
     }
 }
 
+/// Foot of the reservoir's frame, and its nipples: return from the rack, suction of the pump (place from there, direction).
+const RESERVOIR: Vec3 = v(0.1710, 0.7770, -1.3060);
+const NIPPLES: [[Vec3; 2]; 2] = [[v(0.0400, -0.0160, -0.0060), v(0.95, -0.25, 0.0)], [v(0.0100, -0.0320, -0.0240), v(0.05, -0.45, -0.89)]];
+
 /// Power-steering reservoir on its bracket at the left tail corner of the engine.
 fn reservoir(m: &mut MeshBuffer) {
     let s = Surf::new(M::SatinBlackPlastic, PART);
-    let base = v(0.1710, 0.7770, -1.3060);
+    let base = RESERVOIR;
     let f = axis(base, Vec3::Y);
     let r = 0.0395;
     // It widens downwards to the seam of its two halves.
@@ -131,13 +80,13 @@ fn reservoir(m: &mut MeshBuffer) {
     bevel_box(m, steel, Mat4::from_translation(base + v(-0.0430, 0.0320, 0.004)), Vec3::new(0.0120, 0.0120, 0.0180), 0.0015);
     sweep(m, steel, &bend(&[base + v(-0.0460, 0.0320, 0.004), base + v(-0.0540, 0.0, 0.004), base + v(-0.0540, -0.0860, 0.008)], 0.010, 5), &rect(0.0200, 0.0030, 0.0008), Vec3::X);
     // Return and feed nipples.
-    for (p, d) in [(v(0.0400, -0.0160, -0.006), v(0.95, -0.25, 0.0)), (v(0.010, -0.0320, -0.0240), v(0.1, -0.6, -0.5))] {
+    for [p, d] in NIPPLES {
         pin(m, s, axis(base + p, d), 0.0075, 0.0170, 0.0010, 24);
     }
 }
 
-/// Lines of the hydraulic steering rack on the engine: up outside the exhaust to the pump's cover at the left bank and to the
-/// free nipple of the reservoir. The other half is `suspension::steering_lines`. No photograph shows their way.
+/// Lines of the hydraulic steering rack on the engine (plate 422 02): up outside the exhaust, then the pressure line across the
+/// left timing cover to the pump behind the belt and the return to the reservoir, which feeds the pump by a hose of its own. The other half is `suspension::steering_lines`. No photograph shows their way.
 fn steering_lines(m: &mut MeshBuffer) {
     use crate::suspension::{ferrule, steering_lines_engine, LINE_R};
     let s = Surf::new(M::HoseRubber, PART);
@@ -148,18 +97,26 @@ fn steering_lines(m: &mut MeshBuffer) {
         let parting = line.pop().unwrap();
         let mut way = vec![line.pop().unwrap(), parting];
         way.extend(rest);
-        line.extend(bend(&way, round, 4));
+        line.extend(bend(&way, round, 6));
         line
     };
-    let (before, union) = (v(0.3340, 0.6225, -1.2920), v(0.3090, 0.6400, -1.2920));
-    let d = (union - before).normalize();
-    tube(m, s, &on(feed, &[v(0.3720, 0.6030, -1.1800), v(0.3550, 0.6100, -1.2500), before, union], 0.0200), LINE_R, 8);
-    ferrule(m, s, union - d * 0.0240, d);
-    pin(m, s.with(M::AluminumCast), axis(union - d * 0.0060, d), LINE_R + 0.0025, 0.0260, 0.0008, 12);
-    let out = v(0.1, -0.6, -0.5).normalize();
-    let tip = v(0.1810, 0.7450, -1.3300) + out * 0.0060;
-    tube(m, s, &on(back, &[v(0.3450, 0.6370, -1.1500), v(0.2810, 0.7030, -1.2290), v(0.2250, 0.7000, -1.3100), v(0.1960, 0.6990, -1.3560), tip + out * 0.0340, tip], 0.0150), 0.0086, 9);
-    hose_clamp(m, s.with(M::HardwareZinc), axis(tip + out * 0.0020, out), 0.0090, 0.0070);
+    let [port, out] = PUMP_PRESSURE;
+    let union = port + out * 0.0180;
+    let across = [v(0.2560, 0.6330, -1.2470), v(0.2500, 0.6540, -1.2800), v(0.2380, 0.6560, -1.3370), v(0.2060, 0.6560, -1.3660), v(0.1580, 0.6440, -1.3760), v(0.0980, 0.6430, -1.3755), v(0.0800, 0.6340, -1.3745), v(0.0760, 0.6060, -1.3690), union, port - out * 0.0040];
+    tube(m, s, &on(feed, &across, 0.0150), LINE_R, 8);
+    ferrule(m, s, port + out * 0.0010, out);
+    // Its clip on the rim of the cover.
+    let zinc = s.with(M::HardwareZinc);
+    ring(m, zinc, axis(v(0.2445, 0.6551, -1.3080), v(-0.2, 0.0, -1.0)), LINE_R - 0.0002, LINE_R + 0.0014, 0.0090, 0.0003, 16);
+    bevel_box(m, zinc, Mat4::from_translation(v(0.2440, 0.6460, -1.3120)), Vec3::new(0.0030, 0.0110, 0.0090), 0.0004);
+    let nipple = |p: Vec3, d: Vec3| (RESERVOIR + p + d.normalize() * 0.0170, d.normalize());
+    let (tip, d) = nipple(NIPPLES[0][0], NIPPLES[0][1]);
+    tube(m, s, &on(back, &[v(0.3100, 0.6900, -1.2340), v(0.2860, 0.7140, -1.2580), tip + d * 0.0200, tip - d * 0.0110], 0.0200), 0.0080, 10);
+    hose_clamp(m, zinc, axis(tip - d * 0.0080, d), 0.0084, 0.0070);
+    // Suction of the pump.
+    let ([from, up], (tip, d)) = (PUMP_SUCTION, nipple(NIPPLES[1][0], NIPPLES[1][1]));
+    let up = up.normalize();
+    hose(m, s, &spline(&[from - up * 0.0060, from + up * 0.0100, v(0.0980, 0.6890, -1.3780), v(0.1540, 0.7120, -1.3780), tip + d * 0.0160, tip - d * 0.0110], PATH_STEP), 0.0098);
 }
 
 /// Convoluted conduit along a path.
@@ -186,14 +143,13 @@ fn plumbing(m: &mut MeshBuffer) {
     let run = |p: &[Vec3]| spline(p, PATH_STEP);
     // Where the hoses meet the cover of the cam sprockets on either bank.
     const RIGHT: Vec3 = v(-0.2880, 0.6385, -1.3080);
-    const LEFT: Vec3 = v(0.2900, 0.6440, -1.3010);
-    // Coolant from the thermostat to the right bank and, below the reservoir, to the left.
+    const LEFT: Vec3 = v(0.2880, 0.6385, -1.2960);
+    // Coolant between the thermostat and the right bank.
     hose(m, rubber, &run(&[v(-0.0440, 0.6830, -1.3300), v(-0.0680, 0.7040, -1.3340), v(-0.1050, 0.7300, -1.3340), v(-0.2000, 0.7500, -1.3300), v(-0.2700, 0.7420, -1.3200), v(-0.3110, 0.7160, -1.3120), v(-0.3210, 0.6810, -1.3080), v(-0.3020, 0.6490, -1.3080), RIGHT]), 0.0165);
     stub(m, rubber.with(M::AluminumCast), RIGHT, v(0.80, -0.60, 0.0), 0.0165, 0.0260);
-    hose(m, rubber, &run(&[v(0.0450, 0.6800, -1.3230), v(0.0720, 0.7040, -1.3180), v(0.1080, 0.7300, -1.3080), v(0.1350, 0.7480, -1.3040)]), 0.0150);
-    // Reservoir return from the left bank.
-    hose(m, rubber, &run(&[v(0.2160, 0.7600, -1.3120), v(0.2560, 0.7520, -1.3120), v(0.2960, 0.7300, -1.3060), v(0.3120, 0.6960, -1.3010), v(0.3060, 0.6620, -1.2980), LEFT]), 0.0095);
-    stub(m, rubber.with(M::AluminumCast), LEFT, v(-0.80, -0.60, 0.0), 0.0095, 0.0280);
+    // Below the reservoir to the left bank, the other way round.
+    hose(m, rubber, &run(&[v(0.0450, 0.6800, -1.3230), v(0.0680, 0.7010, -1.3270), v(0.1000, 0.7140, -1.3340), v(0.1500, 0.7150, -1.3350), v(0.2150, 0.7030, -1.3270), v(0.2680, 0.6950, -1.3130), v(0.3040, 0.6780, -1.3010), v(0.3060, 0.6550, -1.2960), LEFT]), 0.0150);
+    stub(m, rubber.with(M::AluminumCast), LEFT, v(-0.80, -0.60, 0.0), 0.0150, 0.0260);
     // Fuel pressure dampers at the ends of the rails.
     for side in [-1.0f32, 1.0] {
         let f = axis(v(0.0300 * side, 0.6980, -1.2930), v(0.22 * side, 0.95, -0.20));

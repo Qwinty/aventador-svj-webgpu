@@ -23,7 +23,7 @@ test('it comes in five seconds, all of it, and the light is back', async () => {
   const { seen, view } = await run([[0, true]]);
   expect(Math.abs(lasts(seen) - COMES_S)).toBeLessThan(0.05);
   expect(view.hall).toBeUndefined();
-  expect(view.winter).toMatchObject({ ice: 1, tree: 1, bulbs: 1, snow: 1, studs: 1, star: -1, land: [1, 2] });
+  expect(view.winter).toMatchObject({ ice: 1, tree: 1, bulbs: 1, snow: 1, star: -1, land: [1, 2] });
 });
 
 test('it leaves twice as fast and nothing is left', async () => {
@@ -42,12 +42,10 @@ test('no moment of it jumps, wherever one turns round', async () => {
   }
 });
 
-test('the tyres change while it is darkest, before that only the flake is there', () => {
-  const darkest = Math.min(...Array.from({ length: 100 }, (_, i) => winterAt((i / 100) * COMES_S).light));
+test('before the ice only the flake is there', () => {
   for (let t = 0; t < COMES_S; t += 0.01) {
-    const { amounts, light } = winterAt(t);
-    if (amounts.studs > 0 && amounts.studs < 1) expect(light).toBeLessThan(darkest + 0.01);
-    if (t < 1) expect(amounts).toMatchObject({ ice: 0, tree: 0, bulbs: 0, snow: 0, studs: 0 });
+    const { amounts } = winterAt(t);
+    if (t < 1) expect(amounts).toMatchObject({ ice: 0, tree: 0, bulbs: 0, snow: 0 });
     if (t > 0.12 && t < 1) expect(amounts.star).toBeGreaterThan(0);
   }
 });

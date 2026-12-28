@@ -5,9 +5,9 @@ import { smooth, type View } from './entry';
 import type { Held } from './focus';
 
 /** Close to the two sleeves, from the left: tail of the car on the right. */
-export const SHIFT_VIEW: View = { eye: [0.36, 0.315, -0.2], target: [0, 0.194, -0.25], fovYDeg: 27 };
+export const SHIFT_VIEW: View = { eye: [0.36, 0.3205, -0.2], target: [0, 0.1995, -0.25], fovYDeg: 27 };
 /** Sharp on the near side of the sleeves; the rods before them and the far side are a little soft. */
-export const SHIFT_LENS: Held = { position: [0.048, 0.205, -0.25], fNumber: 8 };
+export const SHIFT_LENS: Held = { position: [0.048, 0.2105, -0.25], fNumber: 8 };
 
 /** The car stands in neutral: 2nd goes in while the camera comes, 3rd goes out while it leaves. The shift itself takes 50 ms in
  *  CORSA, so it is shown 60 times slower. */
@@ -31,6 +31,30 @@ export const outlined = ({ old, next }: Told): number[] =>
 
 /** Shares of the shift at which the words change: when sleeve and gear really part and meet (`svj-core/src/gearbox.rs`). */
 const [LEAVES, WAITS, LEFT, COMES, HOLDS] = [0.02, 0.05, 0.34, 0.42, 0.7];
+
+/** Seconds a real shift takes to watch in slow motion: long enough to see one rod pull while the other lets go. */
+const WATCH_S = 1.6;
+
+/** Keeps the shown rods behind the real ones, so that a shift of 50 ms can be followed. Shifts that come faster than that are
+ *  shown as one, to the gear that is in by then. */
+export class SlowShifts {
+  private from = 0;
+  private to = 0;
+  private t = 1;
+
+  /** The gear that is in, and what to show for it. */
+  update(dt: number, gear: number): ShownShift {
+    this.t = Math.min(1, this.t + dt / WATCH_S);
+    if (this.t === 1) {
+      this.from = this.to;
+      if (gear !== this.to) [this.to, this.t] = [gear, 0];
+    }
+    return { from: this.from, to: this.to, progress: this.from === this.to ? 1 : this.t, roll: 0 };
+  }
+
+  /** Nobody watches: the next look begins with this gear. */
+  skip(gear: number): void { [this.from, this.to, this.t] = [gear, gear, 1]; }
+}
 
 export class ShiftShow {
   private beat = 0;

@@ -8,6 +8,9 @@ use crate::MeshBuffer;
 use glam::{Vec2, Vec3};
 use svj_core::{MaterialId as M, PartId as P};
 
+/// The cells of the reversing lamp look like `LampCell` and need a number of their own, because the page lights them while
+/// reverse is in. No other part of the car has this one; `define_material` in bsdf_materials.wgsl gives it its look.
+const REVERSING: M = M::TestChrome;
 const LAMP: Surf = Surf::new(M::LampReflectorDark, P::LampStatic);
 
 /// Depths behind the lens, metres.
@@ -305,7 +308,7 @@ fn pillows(m: &mut MeshBuffer, glass: &Patch, q: &[Vec2]) {
             let arm = half(q, v2(-up, bend), v2(up, bend));
             let part = meet(&square, &arm);
             if part.len() > 2 && area(&part) > 0.15 * PILLOW * PILLOW {
-                relief(m, LAMP.with(M::LampCell), glass, &part, &[], (TRAY - 0.0010, TRAY + 0.0030), 0.0012);
+                relief(m, LAMP.with(REVERSING), glass, &part, &[], (TRAY - 0.0010, TRAY + 0.0030), 0.0012);
             }
         }
     }

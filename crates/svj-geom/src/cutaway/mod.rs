@@ -5,11 +5,14 @@
 //! and `svj-sim`. Running clearances are real gaps, checked over a full cycle in `clearance`.
 #[cfg(test)]
 pub(crate) mod clearance;
+mod clutch;
 mod crank_train;
 mod driveline;
 mod flaps;
 mod gearbox;
 mod lean;
+mod rear_axle;
+mod skin;
 mod steel;
 mod valvetrain;
 
@@ -24,11 +27,13 @@ pub const ROUND: usize = 40;
 /// Points round a cam lobe.
 pub const LOBE: usize = 80;
 
-/// Casings, flanges, propeller shaft and exhaust valves: what shows without looking inside.
+/// Casings, flanges, propeller shaft, open rear shaft, starter and exhaust valves: what shows without looking inside.
 pub fn build(m: &mut MeshBuffer) {
     valvetrain::bosses(m);
     gearbox::build(m);
+    clutch::build(m);
     driveline::build(m);
+    rear_axle::build(m);
     flaps::build(m);
 }
 
@@ -38,7 +43,9 @@ pub fn internals(m: &mut MeshBuffer) {
     crank_train::build(&mut all);
     valvetrain::build(&mut all);
     gearbox::internals(&mut all);
+    clutch::internals(&mut all);
     driveline::internals(&mut all);
+    rear_axle::internals(&mut all);
     flaps::throttles(&mut all);
     let [mut sunk, rest] = apart(all, |p| SUNK.iter().any(|&(first, n)| (first.0..first.0 + n).contains(&p.0)));
     drop_buried(&mut sunk);

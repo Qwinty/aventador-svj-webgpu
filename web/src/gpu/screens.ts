@@ -15,7 +15,9 @@ const WORDS = [[0, 34], [34, 12], [46, 14]] as const;
 /** It never changes. */
 const CENTRE = 2;
 const WHOLE: Box = [0, 0, 1, 1];
-const FORMAT: GPUTextureFormat = 'rgba16float';
+/** Only the light is read, and none of it is below zero: half the bytes where the card can draw into them. The same choice as
+ *  `paneLight` in realtime.ts, which the phone's page must not load for it. */
+const formatOf = ({ device }: Gpu): GPUTextureFormat => (device.features.has('rg11b10ufloat-renderable') ? 'rg11b10ufloat' : 'rgba16float');
 
 /** Around the instrument cluster, some centimetres to spare. */
 const CLUSTER: [Vec3, Vec3] = [[0.18, 0.66, 0.68], [0.62, 0.88, 0.84]];
@@ -44,7 +46,7 @@ export class Screens {
       layout: gpu.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
       vertex: { module, entryPoint: vertex },
       primitive: { topology },
-      fragment: { module, entryPoint: fragment, targets: [{ format: FORMAT, blend }] },
+      fragment: { module, entryPoint: fragment, targets: [{ format: formatOf(gpu), blend }] },
     });
     const [panel, words] = await Promise.all([
       make('whole_panel', 'draw_panel', 'triangle-list'), make('word_quad', 'draw_word', 'triangle-strip', { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } }),
@@ -53,7 +55,7 @@ export class Screens {
   }
 
   constructor(private readonly gpu: Gpu, private readonly pipelines: ScreenPipelines, frame: GPUBuffer, private readonly size: readonly [number, number] = SIZE) {
-    this.texture = gpu.texture('screens', ...size, FORMAT, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING, { mips: LEVELS, layers: 3 });
+    this.texture = gpu.texture('screens', ...size, formatOf(gpu), GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING, { mips: LEVELS, layers: 3 });
     this.view = this.texture.createView();
     this.sampler = gpu.device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 16 });
     this.bindings = gpu.bind('screens', pipelines.layout, [frame]);

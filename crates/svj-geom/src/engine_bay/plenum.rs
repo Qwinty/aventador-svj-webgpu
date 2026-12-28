@@ -8,7 +8,8 @@ use core::f32::consts::PI;
 use glam::{Mat4, Vec2, Vec3};
 use svj_core::crank::cylinder_z;
 use svj_core::hardpoints::v;
-use svj_core::{MaterialId as M, PartId};
+use std::collections::HashMap;
+use svj_core::{MaterialId as M, PartId, SurfaceVertex};
 
 const PART: PartId = PartId::EngineExternal;
 /// Throttle bodies: axis height, positions along the car, face of the plenum lobe.
@@ -121,18 +122,110 @@ fn shell(m: &mut MeshBuffer) {
             ring_at(&ring, q.z)
         })
         .collect();
+    let from = m.indices.len();
     solid_rounded(m, s, &rows, Facets::new(0.0100, 0.0120).step(0.03), 0.012);
-
-    // Parting line of the mould along the flank, and pads the throttle bodies are bolted to.
-    let plan: Vec<Vec2> = STATIONS.iter().map(|q| v2(q.xo, -q.z)).chain(STATIONS.iter().rev().map(|q| v2(q.xi, -q.z))).collect();
-    let up = Mat4::from_cols(Vec3::X.extend(0.0), -Vec3::Z.extend(0.0), Vec3::Y.extend(0.0), v(0.0, 0.7730, 0.0).extend(1.0));
-    extrude(m, s, up, &offset(&rounded(&plan, 0.012, 3), 0.0012), &[], 0.0024, 0.0008);
     for z in THROTTLE_Z {
-        extrude(m, s, frame(v(LOBE_X - 0.0080, THROTTLE_Y, z), Vec3::X, Vec3::Y), &rect(0.1010, 0.0920, 0.0160), &[], 0.0090, 0.0030);
+        cut_bore(m, from, z);
+        inside(m, z);
+    }
+
+    // Parting line of the mould along the flanks, from pad to pad past the openings, and pads the throttle bodies are bolted to.
+    let plan: Vec<Vec2> = STATIONS.iter().map(|q| v2(q.xo, -q.z)).chain(STATIONS.iter().rev().map(|q| v2(q.xi, -q.z))).collect();
+    let line = offset(&rounded(&plan, 0.012, 3), -0.0024);
+    let n = line.len();
+    let at = |p: Vec2| v(p.x, 0.7742, -p.y);
+    for [a, b] in [[THROTTLE_Z[0], THROTTLE_Z[1]], [THROTTLE_Z[1], THROTTLE_Z[0]]] {
+        let (from, to) = (v2(LOBE_X - 0.0024, 0.0450 - a), v2(LOBE_X - 0.0024, -0.0450 - b));
+        // Round the plan from behind one opening to ahead of the next.
+        let i = (0..n).find(|&i| line[i].x > 0.15 && line[i].y > from.y && line[(i + n - 1) % n].y <= from.y).unwrap();
+        let mut run = vec![at(from)];
+        for p in (0..n).map(|k| line[(i + k) % n]) {
+            if p.x > 0.15 && p.y > to.y && p.y < to.y + 0.1200 {
+                break;
+            }
+            run.push(at(p));
+        }
+        run.push(at(to));
+        run.dedup_by(|p, q| p.distance(*q) < 1e-4);
+        sweep(m, s, &run, &rect(0.0072, 0.0024, 0.0008), Vec3::Y);
+    }
+    for z in THROTTLE_Z {
+        extrude(m, s, frame(v(LOBE_X - 0.0080, THROTTLE_Y, z), Vec3::X, Vec3::Y), &rect(0.1010, 0.0920, 0.0160), &[circle(Vec2::ZERO, MOUTH_R + 0.0004, ROUND_LARGE)], 0.0090, 0.0030);
     }
     // Thin slot in the tail shoulder.
     let slot = spline(&[(0.1060, -1.0980), (0.1180, -1.1130), (0.1260, -1.1320)].map(|(x, z)| v(x, skin(x, z) - 0.0030, z)), 5);
     sweep(m, s.with(M::MatteBlackCavity), &slot, &rect(0.0018, 0.0080, 0.0), Vec3::Y);
+}
+
+/// Bore through the wall of the plenum, a step wider than that of the throttle body: the open plates reach 6.5 mm into it.
+const MOUTH_R: f32 = 0.0364;
+
+/// Take the round opening of the throttle at `z` out of the wall, the triangles since index `from`: those it touches are laid
+/// anew round it, on the same outer rim. The pad covers the place.
+fn cut_bore(m: &mut MeshBuffer, from: usize, z: f32) {
+    let edge = circle(Vec2::ZERO, MOUTH_R + 0.0008, ROUND_LARGE);
+    // As one looks at the flank from outside: tail to the right.
+    let flat = |q: &SurfaceVertex| v2(-(q.position[2] - z), q.position[1] - THROTTLE_Y);
+    let (mut touched, mut rest) = (Vec::new(), Vec::new());
+    for t in m.indices.split_off(from).chunks_exact(3) {
+        let c = [0, 1, 2].map(|k| m.vertices[t[k] as usize]);
+        let p = c.map(|q| flat(&q));
+        // Apart when a side of one of the two has all of the other beyond it.
+        let beyond = |a: Vec2, b: Vec2, of: &[Vec2]| of.iter().all(|&q| (b - a).perp_dot(q - a) <= 0.0);
+        let facing = (p[1] - p[0]).perp_dot(p[2] - p[0]) > 1e-9 && c.iter().all(|q| q.position[0] > 0.1);
+        let apart = (0..3).any(|k| beyond(p[k], p[(k + 1) % 3], &edge)) || (0..edge.len()).any(|k| beyond(edge[k], edge[(k + 1) % edge.len()], &p));
+        if facing && !apart { touched.push([t[0], t[1], t[2]]) } else { rest.extend_from_slice(t) }
+    }
+    m.indices.extend(rest);
+    // Rim of the patch: sides that only one of its triangles has.
+    let sides: Vec<(u32, u32)> = touched.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).collect();
+    let next: HashMap<u32, u32> = sides.iter().copied().filter(|&(a, b)| !sides.contains(&(b, a))).collect();
+    let first = *next.keys().min().unwrap();
+    let mut rim = vec![first];
+    while next[rim.last().unwrap()] != first {
+        rim.push(next[rim.last().unwrap()]);
+    }
+    let outer: Vec<Vec2> = rim.iter().map(|&i| flat(&m.vertices[i as usize])).collect();
+    let (points, tris) = triangulate(&outer, &[edge]);
+    let base = m.vertices.len() as u32;
+    for &p in &points {
+        // On the wall as it was.
+        let (share, t) = touched.iter().map(|t| {
+            let [a, b, c] = t.map(|i| flat(&m.vertices[i as usize]));
+            let whole = (b - a).perp_dot(c - a);
+            ([(b - p).perp_dot(c - p) / whole, (c - p).perp_dot(a - p) / whole, (a - p).perp_dot(b - p) / whole], t)
+        }).max_by(|x, y| x.0.iter().copied().fold(1.0, f32::min).total_cmp(&y.0.iter().copied().fold(1.0, f32::min))).unwrap();
+        let q = t.map(|i| m.vertices[i as usize]);
+        let mix = |f: fn(&SurfaceVertex) -> Vec3| f(&q[0]) * share[0] + f(&q[1]) * share[1] + f(&q[2]) * share[2];
+        let uv = mix(|q| Vec2::from(q.uv).extend(0.0)).truncate();
+        m.vertex(mix(SurfaceVertex::pos), mix(SurfaceVertex::n).normalize(), mix(SurfaceVertex::t).normalize(), uv, M::MagnesiumWrinkleBronze, PART);
+    }
+    for t in tris {
+        m.tri(base + t[0], base + t[1], base + t[2]);
+    }
+}
+
+/// What one sees through the bore: the turned edge of the wall and behind it the plenum, wide and dark.
+fn inside(m: &mut MeshBuffer, z: f32) {
+    let s = Surf::new(M::AluminumCast, PART);
+    let at = frame(v(0.0, THROTTLE_Y, z), Vec3::X, Vec3::Y);
+    let lip = [(v2(MOUTH_R, 0.2000), 0.0), (v2(MOUTH_R, 0.1900), 0.0006), (v2(MOUTH_R + 0.0014, 0.1880), 0.0)];
+    lathe(m, s, at, &fillet(&lip, 2, false), ROUND_LARGE);
+    // From the round mouth to a room between floor, roof and inner flank.
+    const ROWS: [[f32; 2]; 5] = [[0.1880, 0.0], [0.1740, 0.75], [0.1560, 1.0], [0.0800, 1.0], [0.0660, 0.90]];
+    let (floor, roof) = (BOTTOM + 0.0115, 0.8430);
+    let room = v2(0.0470, (roof - floor) * 0.5);
+    let point = |i: usize, j: usize| {
+        let a = Vec2::from_angle(2.0 * PI * i as f32 / ROUND_LARGE as f32);
+        // Square with wide corners.
+        let k = (a.x.abs().powi(6) + a.y.abs().powi(6)).powf(-1.0 / 6.0);
+        let p = (a * (MOUTH_R + 0.0014)).lerp(a * k * room + v2(0.0, (roof + floor) * 0.5 - THROTTLE_Y), ROWS[j][1]);
+        v(ROWS[j][0], THROTTLE_Y + p.y, z - p.x)
+    };
+    let dark = s.with(M::MatteBlackCavity);
+    grid(m, dark, ROUND_LARGE, ROWS.len(), true, |i, j| (point(i % ROUND_LARGE, j), v2(i as f32 * 0.005, ROWS[j][0])));
+    let end: Vec<Vec3> = (0..ROUND_LARGE).map(|i| point(i, ROWS.len() - 1)).collect();
+    cap(m, dark, &end, Vec3::X);
 }
 
 /// Three silver ribs, the script, three ribs, readable from the car's own side.

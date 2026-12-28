@@ -1,8 +1,5 @@
-// ---------------------------------------------------------------- what stands and hangs in the air, and the studs
+// ---------------------------------------------------------------- what stands and hangs in the air
 
-/// A stud, metres: of its body one sees as much as the rubber leaves open, and a pin of hard metal stands out of it.
-const STUD_WIDE = 0.0042;
-const STUD_HIGH = 0.0013;
 fn to_pixels(clip: vec4f) -> vec2f { return (clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5) * w.size; }
 /// Share of the pixel in which nothing of the car stands before `z`, a depth of the screen, or none is at all.
 fn before_car(pixel: vec2f, z: f32, none: bool) -> f32 {
@@ -16,7 +13,6 @@ fn before_car(pixel: vec2f, z: f32, none: bool) -> f32 {
   return n;
 }
 
-const STUD = 0u;
 const TREE_LINE = 1u;
 const WIRE = 2u;
 const BULB = 3u;
@@ -69,14 +65,6 @@ fn thing_corner(@builtin(vertex_index) i: u32, @builtin(instance_index) instance
   var light = vec4f(0.0, 0.0, 0.0, 1.0);
   var more = 0.0;
   switch o.kind {
-    case STUD: {
-      let s = studs[k];
-      part = s.part;
-      ends = array<vec3f, 2>(s.at, s.at + s.up * STUD_HIGH);
-      thick = STUD_WIDE;
-      reach = 1.4;
-      lift = 0.004;
-    }
     case TREE_LINE: {
       thick = TUBE;
       reach = 7.0;
@@ -205,17 +193,6 @@ fn thing_corner(@builtin(vertex_index) i: u32, @builtin(instance_index) instance
       size = max(size, 0.85);
       light.a *= min(real * real / (size * size) * 1.6, 1.0) * smoothstep(0.35, 0.9, first.w) * smoothstep(0.6, 2.0, real * 1080.0 / w.size.y);
       more = mix(0.9 + 1.4 * more, 0.9 + 0.2 * more, saturate(soft / size));
-    } else if (o.kind == STUD) {
-      let n = (ends[1] - a) / STUD_HIGH;
-      let eye = normalize(w.eye - a);
-      more = dot(n, eye);
-      if (more < -0.25 || a.y < 0.001) { return o; }
-      // The rubber beside it, on the side away from its tip, tells how much light arrives there: dull steel, which mirrors a little of the
-      // hall even where the rubber is black. None sits quite straight, so each throws the lamps back from somewhere else.
-      let around = picture_at(vec2i(start - way * 2.0));
-      let askew = unpack4x8unorm(hash_u(k)).xyz - 0.5;
-      let glint = square(square(square(saturate(0.62 * dot(eye + vec3f(0.0, 1.0, 0.0), n + 0.7 * askew)))));
-      light = vec4f(min((around + 0.002 * w.hall) * (10.0 + 9.0 * askew.x + 30.0 * glint), vec3f(0.9)), w.studs * saturate(1.25 + 5.0 * more) * paler * paler);
     } else if (o.kind == BULB) { more = paler * paler; }
     else if (o.kind == IMAGE) {
       let steep = (w.eye.y - a.y) / length(w.eye - a);
@@ -255,18 +232,6 @@ fn drawn_thing(in: Thing) -> vec4f {
   // What the floor mirrors lies behind it.
   let is_mirrored = in.kind == IMAGE || (in.kind == STAR && in.shape.w < 0.0);
   switch in.kind {
-    case STUD: {
-      // Pressed into the rubber, which lies in shadow around it: a flat steel foot, seen as an ellipse, and the pin.
-      let flat_share = max(in.shape.w, 0.12);
-      let r = length(vec2f(x, y / flat_share)) / size;
-      let soft = 0.8 / size;
-      let foot = saturate(0.5 + (1.0 - r) * 0.5 / soft);
-      let seat = saturate((1.35 + soft - r) * 2.5);
-      let pin = saturate(0.5 + size * 0.29 - to_piece(in.at, vec2f(0.0), way));
-      let steel = mix(0.42, 1.0, pin);
-      let shown = max(foot * step(0.0, in.shape.w + 0.12), pin);
-      drawn = vec4f(light * (steel * shown), max(shown, 0.8 * seat)) * (in.light.a * weak);
-    }
     case TREE_LINE, WIRE: {
       let far = length(vec2f(x, y - clamp(y, 0.0, length(way))));
       let wide = max(in.light.a, 0.5);

@@ -99,9 +99,10 @@ fn carrier(m: &mut MeshBuffer) {
 /// Tubes over the damper from the wall of the tub to the upper nose rail, and a tie to the middle of the wall.
 fn tubes(m: &mut MeshBuffer) {
     let wall = 1.0330;
-    let feet = [v(0.4200, 0.6250, wall), v(0.0900, 0.6250, wall)];
+    // The left foot stands between the steering column and the brake's reservoir.
+    let feet = [v(0.3600, 0.6320, wall), v(0.0900, 0.6250, wall)];
     let top = v(0.3600, 0.6500, 1.5400);
-    let main = [feet[0], v(0.4200, 0.6250, 1.0750), v(0.3950, 0.6950, 1.2200), v(0.3850, 0.6950, 1.4200), top, v(0.3400, 0.4020, 1.7080)];
+    let main = [feet[0], v(0.3600, 0.6320, 1.0650), v(0.3500, 0.6950, 1.1700), v(0.3560, 0.6950, 1.4200), top, v(0.3400, 0.4020, 1.7080)];
     tube(m, S, &bend(&main, 0.060, 4), 0.0130, 16);
     let tie = [feet[1], v(0.0900, 0.6250, 1.0750), v(0.1250, 0.6950, 1.2000), v(0.2700, 0.6950, 1.4200), top];
     tube(m, S, &bend(&tie, 0.060, 4), 0.0110, 14);

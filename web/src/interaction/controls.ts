@@ -1,16 +1,20 @@
 // Every action the page offers, whoever asks for it: a click on the car, a button or a key.
 import type { App, DriveMode, FrameInput, LightName, PaintPreset } from '../contracts';
-import { DEPARTURE_S, LEAVES } from '../departure';
+import { DEPARTURE_S, LEAVES, TUB_S } from '../departure';
 import { Attention } from './attention';
 import { CabinLight } from './cabinlight';
-import { Director } from './director';
+import { Director, type UnitName } from './director';
 import { Driver, ENGINE } from './driver';
 import { FACTS, type FactKey } from './facts';
+import { Gears } from './gears';
+import { Lift } from './lift';
 import { Openings, type OpeningName } from './openings';
 import { Quiet } from './quiet';
-import { outlined, SHIFT_VIEW, ShiftShow } from './shift';
+import { outlined, SHIFT_LENS, SHIFT_VIEW, ShiftShow, SlowShifts } from './shift';
+import type { Held } from './focus';
 import { LightChange } from './relight';
 import { PaintChange } from './repaint';
+import { SPOTS } from './spots';
 import { outlineOf, type TargetName } from './targets';
 import { landing, WinterChange } from './winter';
 
@@ -35,6 +39,8 @@ const SAYS_WAIT_S = 0.4;
 const PREPARING = 'Getting the inside of the engine ready.';
 /** The casings turn to glass, and back. */
 const INSIDE_S = 0.7;
+/** What a gear change needs first. */
+const NEEDS_LIFT = 'Gears work on the lift. Raise the car: "Lift" in Body, or key U.';
 /** The low beams come up and die away. */
 const BEAM_ON_S = 0.35;
 const BEAM_OFF_S = 0.5;
@@ -59,10 +65,16 @@ const remembered = {
   set telemetry(how: string) { try { localStorage.setItem(TELEMETRY, how); } catch { /* for this visit only */ } },
 };
 
+/** Pressed by a click on the thing itself. */
+const KEYS_OF_CAR = ['button', 'cover', 'paddleDown', 'paddleUp', 'reverse'] as const satisfies readonly TargetName[];
+
 export class Controls {
   readonly openings: Openings;
   readonly driver: Driver;
   readonly director: Director;
+  readonly lift: Lift;
+  private readonly gears: Gears;
+  private lastGear = 0;
   ala: AlaState = 'closed';
   /** Only the mechanics are wanted. The body may still be on its way. */
   bodyOff = false;
@@ -79,6 +91,9 @@ export class Controls {
   readonly attention = new Attention<TargetName>();
   /** The shift in slow motion. The page is out of the way while it runs. */
   readonly shift = new ShiftShow();
+  private readonly slowShifts = new SlowShifts();
+  /** The tub went for the sake of a view of the mechanics, and comes back with the body. */
+  private tubLent = false;
   /** The pedal was pressed with the engine off. */
   hint = false;
   /** A click on the car whose answer is still on its way. */
@@ -129,6 +144,8 @@ export class Controls {
   constructor(readonly app: App) {
     this.openings = new Openings(app.shared);
     this.driver = new Driver(app.shared);
+    this.lift = new Lift(app.shared);
+    this.gears = new Gears(app.shared);
     this.paintChange = new PaintChange(app.view, (patch) => app.setView(patch));
     this.lightChange = new LightChange(app.view, (patch) => app.setView(patch));
     this.winterChange = new WinterChange(app.view, (patch) => app.setView(patch), (progress) => app.prepareWinter((share) => {
@@ -196,6 +213,46 @@ export class Controls {
   get driveMode(): DriveMode { return DRIVE_MODES[this.app.shared.getControl('drive_mode')]; }
   setDriveMode(mode: DriveMode): void {
     this.app.shared.setControl('drive_mode', DRIVE_MODES.indexOf(mode));
+    this.changed();
+  }
+
+  /** 0 in neutral, -1 in reverse. */
+  get gear(): number { return this.app.audio.started ? this.gears.gear : 0; }
+
+  /** The car stands in a hall, so the wheels have to hang free for any gear. Says what is missing. */
+  private canShift(): boolean {
+    const missing = !this.lift.up ? NEEDS_LIFT : !this.lift.free ? 'The car is still on its way up.' : !this.engineOn ? 'Start the engine first.'
+      : this.app.shared.snapshot('engine_state') !== ENGINE.running ? 'The engine is still starting.' : null;
+    if (missing) this.say(missing);
+    return missing === null;
+  }
+
+  /** Up or down by one, between reverse and the seventh. */
+  changeGear(by: 1 | -1): void { if (this.canShift()) this.gears.shift(by); }
+
+  /** The paddles and the key R on the console, as the car has them. */
+  private useLever(lever: 'paddleDown' | 'paddleUp' | 'reverse'): void {
+    if (!this.canShift()) return;
+    const words = lever === 'reverse' ? this.gears.pressReverse() : this.gears.pull(lever === 'paddleUp' ? 1 : -1);
+    if (words) this.say(words);
+  }
+
+  private updateGears(dt: number): void {
+    // On the way down the lift takes the gear out by itself.
+    if (!this.lift.free || !this.engineOn) this.gears.forget();
+    const words = this.gears.update(dt);
+    if (words) this.say(words);
+    const { gear } = this;
+    if (gear !== this.lastGear) {
+      this.lastGear = gear;
+      this.changed();
+    }
+  }
+
+  /** The car goes up on the lift, and its wheels hang free. */
+  setLift(on: boolean): void {
+    this.lift.up = on;
+    if (on) this.setAirflow(false);
     this.changed();
   }
 
@@ -322,13 +379,31 @@ export class Controls {
     this.changed();
   }
 
+  /** With slow motion on, the shifts of the car on the lift are slowed down as well. */
+  private slowDownShifts(dt: number): void {
+    const { slowMotion } = this.app;
+    const { gear } = this;
+    if (slowMotion.on && this.lift.way > 0) slowMotion.shift = this.slowShifts.update(dt, gear);
+    else {
+      this.slowShifts.skip(gear);
+      slowMotion.shift = null;
+    }
+  }
+
+  /** Where the lens of the shown shift is held. */
+  get shiftLens(): Held | null {
+    if (!this.shift.on) return null;
+    const [x, y, z] = SHIFT_LENS.position;
+    return { ...SHIFT_LENS, position: [x, y + this.lift.raised, z] };
+  }
+
   private advanceShift(dt: number): void {
     const { shift } = this;
     if (this.shiftAsked && (this.canShowShift || !this.inside || this.turning)) {
       this.shiftAsked = false;
       if (this.inside && !this.turning) this.showShift();
     }
-    if (!shift.on) return;
+    if (!shift.on) return this.slowDownShifts(dt);
     if (!this.canShowShift) {
       this.endShift(true);
       return;
@@ -355,12 +430,22 @@ export class Controls {
   /** From here on the body leaves, or comes back, from wherever it is. Nobody can sit in a cabin that is not there. */
   setBodyOff(on: boolean): void {
     this.bodyOff = on;
+    if (on) this.setAirflow(false);
     if (on) {
       if (this.director.seated) this.director.leave();
       this.attention.drop();
     } else {
       this.setInside(false);
+      this.director.makeRoom();
     }
+    this.changed();
+  }
+
+  /** Air flows over a body: without one there is nothing to show. */
+  setAirflow(on: boolean): void {
+    if (on && this.bodyMissing) this.say('Airflow needs the body on the car.');
+    else if (on && this.lift.way > 0) this.say('Airflow needs the car on the floor.');
+    else if (on !== this.app.view.airflow) this.app.setView({ airflow: on });
     this.changed();
   }
 
@@ -372,8 +457,16 @@ export class Controls {
 
   setTub(tub: boolean): void {
     this.tub = tub;
-    const { body } = this.app.view;
-    if (body) this.app.setView({ body: { ...body, tub } });
+    this.tubLent = false;
+    this.changed();
+  }
+
+  /** Engine or gearbox alone: body and tub go out of the way, and the camera comes. */
+  showUnit(name: UnitName): void {
+    this.setBodyOff(true);
+    if (this.tub) [this.tub, this.tubLent] = [false, true];
+    this.fact = null;
+    this.director.showUnit(name);
     this.changed();
   }
 
@@ -385,8 +478,18 @@ export class Controls {
     const goal = this.bodyOff ? 1 : 0;
     const gone = body?.gone ?? 0;
     if (gone === 0 && this.awaitsInside) return;
+    // Around somebody who is still getting out nothing flies off: panels would pass right through the eye.
+    if (gone === 0 && goal === 1 && !this.director.inOrbit) return;
     // The casings close before the body comes back.
     if (body && gone === 1) {
+      const tubGoal = this.tub ? 0 : 1;
+      const tubGone = body.tubGone ?? (body.tub ? 0 : 1);
+      if (tubGone !== tubGoal) {
+        const by = dt / (this.reducedMotion.matches ? 0.2 : TUB_S);
+        const left = tubGoal > tubGone ? Math.min(1, tubGone + by) : Math.max(0, tubGone - by);
+        this.app.setView({ body: { ...body, tub: this.tub, tubGone: left } });
+        return;
+      }
       const step = dt / (this.reducedMotion.matches ? 0.2 : INSIDE_S);
       const inside = this.inside && !this.awaitsInside ? Math.min(1, body.inside + step) : Math.max(0, body.inside - step);
       if (inside !== body.inside) this.app.setView({ body: { ...body, inside } });
@@ -397,6 +500,7 @@ export class Controls {
     const step = dt / DEPARTURE_S[way];
     const next = goal > gone ? Math.min(1, gone + step) : Math.max(0, gone - step);
     this.app.setView({ body: next > 0 ? { way, gone: next, tub: this.tub, inside: 0 } : undefined });
+    if (next === 0 && this.tubLent) [this.tub, this.tubLent] = [true, false];
     if (next === goal) { this.refreshHover(); this.changed(); }
   }
 
@@ -512,12 +616,22 @@ export class Controls {
 
   private isMoving(target: TargetName): boolean {
     const { openings } = this;
+    if (target === 'paddleDown' || target === 'paddleUp' || target === 'reverse') return false;
     return target === 'ala' ? FLAPS.some((flap) => openings.isMoving(flap)) : openings.isMoving(target satisfies OpeningName);
   }
 
   setAsking(at: { x: number; y: number } | null): void {
     this.asking = at;
     this.changed();
+  }
+
+  /** Whether a click on the part itself does what its button does. Only for the start button, its cover, the shift paddles
+   *  and the key R, from as near as one could reach them: they are keys. A door or a lid would open by accident. */
+  answers(target: TargetName | null): target is (typeof KEYS_OF_CAR)[number] {
+    const key = KEYS_OF_CAR.find((name) => name === target);
+    if (!key || this.bodyMissing || !this.visible || !this.picture) return false;
+    const [x, y, z] = this.picture.camera.eye;
+    return Math.hypot(...[x, y - this.lift.raised, z].map((v, i) => v - SPOTS[key].at[i])) < SPOTS[key].within!;
   }
 
   /** The button on a part. */
@@ -528,6 +642,7 @@ export class Controls {
       case 'doorL': case 'doorR': case 'hood': case 'deck': case 'cover': this.toggle(target); break;
       case 'ala': this.setAla(this.ala === 'closed' ? 'open' : 'closed'); break;
       case 'button': this.ignition(); break;
+      case 'paddleDown': case 'paddleUp': case 'reverse': this.useLever(target); break;
     }
   }
 
@@ -553,7 +668,12 @@ export class Controls {
     // The car moved under a still cursor.
     if (this.openingsMoving && !moving) this.refreshHover();
     this.openingsMoving = moving;
+    this.updateGears(dt);
     this.advanceShift(dt);
+    if (this.lift.update(dt, this.reducedMotion.matches)) {
+      this.director.setRaised(this.lift.raised);
+      if (this.lift.way === 0 || this.lift.way === 1) { this.refreshHover(); this.changed(); }
+    }
     this.director.update(dt);
     const { attention } = this;
     const other = attention.update(dt, (target) => this.isMoving(target));

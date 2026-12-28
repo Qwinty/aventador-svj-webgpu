@@ -37,6 +37,16 @@ const door = (side: Side): Spot => ({
   ...opening(side === 1 ? 'doorL' : 'doorR', side === 1 ? 'left door' : 'right door'),
 });
 
+/** Behind the steering wheel: left one gear down, right one up. */
+const paddle = (side: Side): Spot => ({
+  part: side === 1 ? PartId.PaddleDown : PartId.PaddleUp,
+  at: [0.379 + 0.14 * side, 0.79, 0.53],
+  within: 1.2,
+  word: () => (side === 1 ? 'Gear down' : 'Gear up'),
+  name: () => (side === 1 ? 'Gear down' : 'Gear up'),
+  sign: () => (side === 1 ? 'close' : 'open'),
+});
+
 /** On top of the start cover the button would hide it. */
 const BESIDE_START: Vec3 = [-0.054, 0.552, 0.296];
 
@@ -67,6 +77,17 @@ export const SPOTS: Record<TargetName, Spot> = {
     within: 1.2,
     word: (c) => (c.engineOn ? 'Stop' : 'Start'),
     name: (c) => (c.engineOn ? 'Stop engine' : 'Start engine'),
+    sign: () => 'press',
+  },
+  paddleDown: paddle(1),
+  paddleUp: paddle(-1),
+  // Beside the key, or the button would hide its letter.
+  reverse: {
+    part: PartId.InteriorStatic,
+    at: [0.078, 0.488, 0.214],
+    within: 1.2,
+    word: (c) => (c.gear < 0 ? 'Neutral' : 'Reverse'),
+    name: (c) => (c.gear < 0 ? 'Take reverse out' : 'Engage reverse'),
     sign: () => 'press',
   },
 };

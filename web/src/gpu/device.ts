@@ -1,7 +1,7 @@
 // Device creation plus the few allocation helpers everything else uses. Keeps the byte count honest.
 import { Lacking } from '../needs';
 
-const OPTIONAL_FEATURES = ['timestamp-query', 'rg11b10ufloat-renderable'] as const;
+const OPTIONAL_FEATURES = ['timestamp-query', 'rg11b10ufloat-renderable', 'indirect-first-instance'] as const;
 
 /** What was asked of the graphics card is sent on its way, and everybody else gets a turn, on the page and in Chrome's graphics
  *  process. That one also brings pictures to the screen, and what comes in one breath it does in one breath. */
@@ -47,6 +47,9 @@ export class Gpu {
 
   /** Resolves when the card stops. The page itself never ends a device, so whatever the reason, it is a loss. */
   readonly lost: Promise<void>;
+
+  /** Hears the label of every pipeline of the first picture as soon as it is compiled. */
+  onCompiled = (_label: string): void => {};
 
   private constructor(readonly adapter: GPUAdapter, readonly device: GPUDevice) {
     this.timed = device.features.has('timestamp-query');

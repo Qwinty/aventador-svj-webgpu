@@ -3,7 +3,7 @@
 import type { FrameInput, GeometryRange, Vec3 } from '../contracts';
 import { cross, dot, normalize, sub } from '../gpu/math';
 import { PartId } from '../generated/abi';
-import { targetOf, type TargetName } from './targets';
+import { REVERSE_KEY, targetOf, type TargetName } from './targets';
 
 /** Corners of a box hold little of a slanted panel: each side gives up this share of the box. */
 const TRIM = 0.08;
@@ -22,8 +22,9 @@ export function targetInBoxes({ camera, pose }: Picture, ranges: readonly Geomet
 
   let nearest = Infinity;
   let answer: TargetName | null = null;
-  for (const { part, min, max } of ranges) {
-    const target = targetOf(part);
+  for (const range of [...ranges, REVERSE_KEY]) {
+    const { part, min, max } = range;
+    const target = range === REVERSE_KEY ? 'reverse' : targetOf(part);
     if (!target) continue;
     // Bounds are those of the rest pose, so the ray goes back there. Poses only turn and move.
     // The engine cover flies off and vanishes; what stays clickable is the hole it closes.

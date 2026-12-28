@@ -35,6 +35,8 @@ const LIT_RED = vec3f(1.10, 0.045, 0.030);
 
 // Copper pigment in the finish of leather and thread: the highlight itself is coloured, unlike that of paint.
 const COPPER = vec3f(0.250, 0.118, 0.058);
+/// The band of Europe on the number plate, in reflective film.
+const PLATE_BLUE = vec3f(0.004, 0.055, 0.360);
 
 /// Paint, or an even colour under polished lacquer such as the lettering on it: a lamp is a thin sharp line there.
 fn lacquered(base: MaterialBase) -> bool { return base.kind == KIND_PAINT || (base.kind == KIND_PLAIN && base.coat > 0.0 && base.coat_alpha < 0.01); }
@@ -190,7 +192,14 @@ fn define_material(id: u32) -> MaterialBase {
     case MAT_DRL_EMITTER_WHITE: { return glowing(coated(dielectric(KIND_LIGHT_GUIDE, vec3f(0.55), 0.3), 0.01), vec3f(3.3, 3.65, 3.8)); }
     case MAT_TAIL_EMITTER_RED: { return glowing(coated(dielectric(KIND_LIGHT_GUIDE, vec3f(0.30, 0.01, 0.008), 0.3), 0.01), vec3f(3.6, 0.10, 0.045)); }
     case MAT_INDICATOR_AMBER: { return glowing(coated(dielectric(KIND_AMBER, vec3f(0.62, 0.11, 0.008), 0.3), 0.004), vec3f(0.16, 0.028, 0.001)); }
-    case MAT_LAMP_CELL: { var m = coated(metal(KIND_PLAIN, vec3f(0.66, 0.69, 0.72), 0.13, 0.13), 0.002); m.diffuse = vec3f(0.10, 0.105, 0.11); return m; }
+    // The second one: the cells of the reversing lamps, `REVERSING` in rear/lamps.rs. They shine by this table, which is filled
+    // anew when reverse goes in or out, so the shader of a pixel need not know of it.
+    case MAT_LAMP_CELL, MAT_TEST_CHROME: {
+      var m = coated(metal(KIND_PLAIN, vec3f(0.66, 0.69, 0.72), 0.13, 0.13), 0.002);
+      m.diffuse = vec3f(0.10, 0.105, 0.11);
+      if (id == MAT_TEST_CHROME && frame.gear < 0.0) { m.emission = vec3f(2.7, 2.85, 3.0); }
+      return m;
+    }
     case MAT_SATIN_GREY_PLASTIC: { return scaled(dielectric(KIND_PLASTIC, vec3f(0.055), 0.24), 0.00035, 0.09); }
     case MAT_PROJECTOR_LENS: { return coated(metal(KIND_PLAIN, vec3f(0.100, 0.120, 0.150), 0.17, 0.17), 0.0015); }
     case MAT_WHEEL_BRONZE_SATIN: { return scaled(metal(KIND_CAST, vec3f(0.640, 0.335, 0.175), 0.140, 0.140), 0.0007, 0.008); }
@@ -227,7 +236,7 @@ fn define_material(id: u32) -> MaterialBase {
     case MAT_PLAQUE_SILVER: { return scaled(metal(KIND_BRUSHED, vec3f(0.640, 0.640, 0.635), 0.07, 0.21), 0.0003, 0.03); }
     // Matt printing ink: with the usual highlight it shone nearly as grey as the metal under it.
     case MAT_PLAQUE_INK: { var m = dielectric(KIND_PLAIN, vec3f(0.0060), 0.30); m.f0 = vec3f(0.010); return m; }
-    case MAT_ALCANTARA_BLACK: { var m = scaled(dielectric(KIND_ALCANTARA, vec3f(0.0102, 0.0100, 0.0101), 0.8), 0.00045, 0.34); m.f0 = vec3f(0.0); m.sheen = 0.105; return m; }
+    case MAT_ALCANTARA_BLACK: { var m = scaled(dielectric(KIND_ALCANTARA, vec3f(0.0102, 0.0100, 0.0101), 0.8), 0.00045, 0.34); m.f0 = vec3f(0.0); m.sheen = 0.078; return m; }
     case MAT_LEATHER_BLACK: { return scaled(dielectric(KIND_LEATHER, vec3f(0.0150, 0.0149, 0.0150), 0.25), 0.00095, 0.21); }
     case MAT_STITCH_ACCENT: { var m = scaled(dielectric(KIND_STITCH, vec3f(0.125, 0.049, 0.020), 0.36), 0.0008, 0.3); m.f0 = COPPER; return m; }
     case MAT_INTERIOR_PLASTIC: { return scaled(dielectric(KIND_PLASTIC, vec3f(0.0120), 0.25), 0.00030, 0.10); }
@@ -242,7 +251,6 @@ fn define_material(id: u32) -> MaterialBase {
     case MAT_BACKLIT_LEGEND: { return glowing(dielectric(KIND_PLAIN, vec3f(0.20, 0.19, 0.18), 0.3), LEGEND); }
     case MAT_MONOCOQUE_CARBON_MATTE: { return scaled(coated(metal(KIND_TWILL, vec3f(0.101), 0.22, 0.48), 0.20), 0.0020, 0.0); }
     case MAT_FLOOR: { return floor_base(frame.floor_kind); }
-    case MAT_TEST_CHROME: { return metal(KIND_PLAIN, vec3f(0.92), 0.0010, 0.0010); }
     case MAT_TEST_GREY18: { return dielectric(KIND_PLAIN, vec3f(0.18), 0.60); }
     case MAT_TEST_WHITE: { return dielectric(KIND_PLAIN, vec3f(0.80), 0.60); }
     case MAT_BADGE_GREEN_ENAMEL: { return coated(dielectric(KIND_PLAIN, vec3f(0.006, 0.150, 0.040), 0.3), 0.0025); }
@@ -500,11 +508,11 @@ fn metallic(base: MaterialBase) -> bool { return base.f0.x > 0.1; }
 /// Suede that a hand has wiped: the nap leans over in patches, catches the light there from one side and swallows it
 /// from the other. The way it was wiped, how far the nap leans, and patches per metre.
 const NAP_WAY = vec3f(0.56, 0.31, 0.77);
-const NAP_LEAN = 0.10;
+const NAP_LEAN = 0.055;
 const NAP_AREAS = 12.0;
 /// Strokes of the hand, counted along the way it went: whole numbers where it stopped. The slant is steep enough that
 /// their edges stay open lines; the contour lines of the noise alone are rings like water stains.
-fn nap_run(rest: vec3f, bend: f32, tuft: f32) -> f32 { return dot(rest, vec3f(9.9, -5.6, 11.2)) + 0.9 * bend + 0.03 * tuft; }
+fn nap_run(rest: vec3f, bend: f32, tuft: f32) -> f32 { return dot(rest, vec3f(15.8, -9.0, 17.9)) + 1.1 * bend + 0.03 * tuft; }
 
 /// Cloth seen from any distance: grains no finer than `pixels` (two, or they flicker), coarser and fainter the further away. Size of the
 /// grains (x), what is left of their strength (y), share of the next size, twice as large (z): no step shows.
@@ -926,11 +934,11 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
         m.a.f0 *= 0.45;
         m.a.alpha = vec2f(0.24);
       }
-      // The show plate: grey anodized, brushed across the car, so that the lamps run out over it from top to bottom.
-      if (s.material == MAT_PLAQUE_SILVER && s.rest.z < -2.2 && s.rest.y < 0.45) {
-        m.diffuse = vec3f(0.026);
-        m.a.f0 *= 0.18;
-        m.a.alpha = vec2f(0.15, 0.08);
+      // The blue band of the number plate is printed film, no metal.
+      if (s.material == MAT_ANODIZED_BLUE && s.rest.z < -2.2) {
+        m.diffuse = PLATE_BLUE;
+        m.a.f0 = vec3f(0.010); // as the ink: more of it drew the edge of a lamp's mirror image across the band
+        m.a.alpha = vec2f(0.30);
       }
       if (s.material == MAT_PLAQUE_SILVER && in_marker(s.rest)) { marker_prisms(&m, s); }
       if (in_lamp(s.part) && s.material == MAT_ANODIZED_RED) {
@@ -1013,8 +1021,8 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
       m.n = tilt(s.n, g.slope[0] + g.slope[1] + NAP_WAY * (NAP_LEAN * stroke));
       // Tufts, light on dark.
       let nap = 1.0 + select(0.42, 0.12, taut) * g.cloth;
-      m.diffuse *= (1.0 + 0.38 * stroke) * nap;
-      m.sheen *= (1.0 + 0.54 * stroke) * nap;
+      m.diffuse *= (1.0 + 0.22 * stroke) * nap;
+      m.sheen *= (1.0 + 0.30 * stroke) * nap;
     }
     case KIND_LEATHER: {
       var grain = vec4f(0.0);
@@ -1282,7 +1290,10 @@ fn floor_sheen(p: vec3f, v: vec3f) -> vec3f {
   // The footprints of the tyres: front 255 and rear 355 mm wide.
   let front = p.z > 0.0;
   let tyre = max(vec2f(abs(q.x - select(0.840, 0.860, front)) - select(0.165, 0.115, front), abs(q.y - 1.35) - 0.06), vec2f(0.0));
-  let contact = 1.0 - exp(-dot(tyre, tyre) / 0.020);
+  // Tyres that hang in the air leave no print.
+  let hub = vec4f(0.840, 0.346, -1.35, 1.0);
+  let hangs = smoothstep(0.0, 0.10, (pose[PART_UPRIGHT + 2u] * hub).y - hub.y);
+  let contact = 1.0 - exp(-dot(tyre, tyre) / 0.020) * (1.0 - hangs);
   let slant = 1.0 - saturate1(v.y);
   let flat_view = slant * slant * slant;
   let pool = sqrt(floor_fade(p)) * (1.0 + 0.15 * clamp(p.x * 0.4, -1.0, 1.0));

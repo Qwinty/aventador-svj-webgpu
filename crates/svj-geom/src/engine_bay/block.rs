@@ -3,7 +3,6 @@ use super::loft::*;
 use super::{open, ROUND_LARGE};
 use crate::hardware::*;
 use crate::MeshBuffer;
-use core::f32::consts::{PI, TAU};
 use glam::{Mat4, Vec3};
 use svj_core::crank::{BORE_PITCH, ENGINE_MID_Z};
 use svj_core::hardpoints::v;
@@ -17,29 +16,38 @@ pub fn main_z(k: usize) -> f32 {
     ENGINE_MID_Z + (3.0 - k as f32) * BORE_PITCH
 }
 
-/// Crankcase section, right half from the sump up to the valley; `b` swells the main webs.
-fn section(b: f32) -> Vec<(f32, f32)> {
+/// Beside the step of the rear drive the sump leaves room for its wheels; the neck of the differential's case closes it.
+/// Between the big ends of two throws: they reach further out than the counterweights.
+const STEP_Z: [f32; 2] = [-1.1312, -1.1757];
+
+/// Crankcase section from the left half of the sump up to the valley and down on the right; `b` swells the main webs. The
+/// right edge of the sump stands back from the open shaft to the rear axle, at the step it goes in under the crank; behind it the sump is as wide as on the left.
+fn section(b: f32, z: f32) -> Vec<(f32, f32)> {
     let half = [
         (0.066, 0.166 - b * 0.5), (0.096 + b, 0.184), (0.100 + b, 0.262), (0.1140 + b, 0.272), (0.1140 + b, 0.312), (0.1020 + b, 0.326),
         (0.1090 + b, 0.3536), (0.1808, 0.4372), (0.0284, 0.5252), (0.016, 0.500),
     ];
     let mut p = half.to_vec();
-    p.extend(half.iter().rev().map(|&(x, y)| (-x, y)));
+    p.extend(half[3..].iter().rev().map(|&(x, y)| (-x, y)));
+    let step = z < STEP_Z[0] + 1e-4 && z > STEP_Z[1] - 1e-4;
+    p.extend(if z < STEP_Z[1] - 1e-4 { [(-0.100 - b, 0.262), (-0.0985 - b, 0.222), (-0.0960 - b, 0.184), (-0.066, 0.166 - b * 0.5)] } else if step { [(-0.100 - b, 0.262), (-0.0225, 0.2352), (-0.0205, 0.2000), (-0.0200, 0.166 - b * 0.5)] } else { [(-0.100 - b, 0.262), (-0.0860 - b, 0.222), (-0.0800 - b * 0.5, 0.180), (-0.066, 0.166 - b * 0.5)] });
     p
 }
 
 pub fn build(m: &mut MeshBuffer) {
     let s = Surf::new(M::AluminumCast, PartId::EngineCasing);
-    let mut rows = vec![ring_at(&section(0.0), FRONT_Z)];
+    let mut places = vec![(FRONT_Z, 0.0), (STEP_Z[0] + 0.0022, 0.0), (STEP_Z[0], 0.0), (STEP_Z[1], 0.0), (STEP_Z[1] - 0.0030, 0.0), (REAR_Z, 0.0)];
     for k in 0..7 {
         for (dz, b) in [(0.0185, 0.0), (0.0120, 0.0050), (-0.0120, 0.0050), (-0.0185, 0.0)] {
             let z = main_z(k) + dz;
             if z < FRONT_Z - 0.003 && z > REAR_Z + 0.003 {
-                rows.push(ring_at(&section(b), z));
+                places.push((z, b));
             }
         }
     }
-    rows.push(ring_at(&section(0.0), REAR_Z));
+    places.sort_by(|a, b| b.0.total_cmp(&a.0));
+    places.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-3);
+    let rows: Vec<Vec<Vec3>> = places.into_iter().map(|(z, b)| ring_at(&section(b, z), z)).collect();
     let from = m.indices.len();
     solid(m, s, &rows, Facets::new(0.0060, 0.0030));
     // Decks under the heads, clutch end and timing end.
@@ -61,7 +69,8 @@ pub fn build(m: &mut MeshBuffer) {
                 let c = v(0.1430 * side, 0.3935, z);
                 ring(m, s, axis(c - n * 0.004, n), 0.0170, 0.0215, 0.0075, 0.0012, 32);
                 lathe(m, s.with(M::SteelPolished), axis(c, n), &fillet(&[(v2(0.0170, 0.0020), 0.0), (v2(0.0150, 0.0020), 0.001), (v2(0.0140, -0.0010), 0.001), (v2(0.0, -0.0010), 0.0)], 2, false), 32);
-                sweep(m, s, &[v(0.1000 * side, 0.250, z), v(0.0965 * side, 0.196, z)], &rect(0.0060, 0.0140, 0.0015), out);
+                let foot = if side > 0.0 { v(0.0965, 0.196, z) } else { v(-0.0880, 0.224, z) };
+                sweep(m, s, &[v(0.1000 * side, 0.250, z), foot], &rect(0.0060, 0.0140, 0.0015), out);
             }
         }
         // Rail between block and bedplate.
@@ -75,20 +84,6 @@ pub fn build(m: &mut MeshBuffer) {
     }
     for z in [-0.700, -1.120] {
         hex_bolt(m, zinc, axis(v(0.045, 0.1610, z), -Vec3::Y), 0.0190, true);
-    }
-    // Oil filter on the right flank, starter motor on the left.
-    let f = axis(v(-0.125, 0.330, -0.700), v(-0.35, -0.94, 0.0));
-    let can = [(v2(0.0, 0.0), 0.0), (v2(0.0300, 0.0), 0.002), (v2(0.0300, 0.012), 0.002), (v2(0.0365, 0.016), 0.003), (v2(0.0365, 0.088), 0.008), (v2(0.0180, 0.098), 0.004), (v2(0.0, 0.098), 0.0)];
-    lathe(m, s.with(M::GlossBlack), f, &fillet(&can, 4, false), ROUND_LARGE);
-    let starter = frame(v(0.150, 0.330, -0.622), -Vec3::Z, Vec3::Y);
-    let motor = [
-        (v2(0.0, 0.0), 0.0), (v2(0.0240, 0.0), 0.002), (v2(0.0240, 0.030), 0.003), (v2(0.0310, 0.036), 0.002), (v2(0.0310, 0.150), 0.004), (v2(0.0260, 0.156), 0.002), (v2(0.0260, 0.168), 0.003), (v2(0.0, 0.168), 0.0),
-    ];
-    lathe(m, s, starter, &fillet(&motor, 3, false), ROUND_LARGE);
-    pin(m, s.with(M::SteelDark), shift(starter, 0.026, -0.036, 0.040), 0.0170, 0.090, 0.003, 32);
-    for i in 0..4 {
-        let a = i as f32 / 4.0 * TAU + PI * 0.25;
-        hex_bolt(m, zinc, shift(starter, a.cos() * 0.0180, a.sin() * 0.0180, 0.168), 0.0060, false);
     }
 }
 

@@ -47,6 +47,10 @@ fn state(k: usize) -> (ControlState, AudioStateSnapshot) {
 fn zero_state_is_the_rest_pose() {
     for (id, m) in posed(ControlState::default(), AudioStateSnapshot::default()).iter().enumerate() {
         let (name, n, _) = PartId(id as u16).info();
+        if name.starts_with("Lift") {
+            assert_eq!(*m, Mat4::ZERO, "no lift in the floor");
+            continue;
+        }
         for p in [Vec3::ZERO, Vec3::new(1.0, 1.0, 2.5), Vec3::new(-1.0, 0.3, -2.4)] {
             let moved = m.transform_point3(p).distance(p);
             assert!(moved < 1e-5, "{name}[{n}] moves by {moved}");
@@ -59,7 +63,7 @@ fn an_idle_gearbox_reports_no_shift() {
     // The live snapshot holds shift_progress at 1 between shifts.
     let s = AudioStateSnapshot { shift_progress: [1.0], ..Default::default() };
     for m in posed(ControlState::default(), s) {
-        assert!(m.abs_diff_eq(Mat4::IDENTITY, 1e-5));
+        assert!(m == Mat4::ZERO || m.abs_diff_eq(Mat4::IDENTITY, 1e-5));
     }
 }
 
@@ -122,6 +126,32 @@ fn tyres_stay_on_the_floor() {
             assert!((now.y - hub.y).abs() < 1e-5, "state {k} corner {i}: {now}");
             // The hub sits 0.14 m outboard of the kingpin, so full lock swings it about 0.08 m.
             assert!(now.distance(hub) < 0.09, "state {k} corner {i} wanders to {now}");
+        }
+    }
+}
+
+/// On the lift the wheels hang and leave the floor, the pads stay at the jacking points, and nothing rocks.
+#[test]
+fn the_lift_carries_the_car() {
+    for k in 0..200 {
+        let (mut c, s) = state(k);
+        for raise in [0.2f32, 0.36, 0.5, 0.75, 1.0] {
+            c.lift = [raise];
+            let (pose, up) = (posed(c, s), lift::at(raise));
+            for i in 0..4 {
+                let h = hp::corner(i);
+                let hub = at(&pose, PartId::WheelSpin.nth(i), h.hub);
+                assert!((hub.y - h.hub.y - up.wheels).abs() < 2e-5, "state {k} raised {raise}, corner {i}: {hub}");
+                let gap = at(&pose, PartId::LowerWishbone.nth(i), h.lower_ball).distance(at(&pose, PartId::Upright.nth(i), h.lower_ball));
+                assert!(gap < 2e-5, "state {k} raised {raise}, corner {i} opens by {gap}");
+                let point = lift::points()[i];
+                let pad = at(&pose, PartId::LiftPad, point.with_y(lift::PAD));
+                assert!((pad.y - up.pad).abs() < 1e-5);
+                if up.carried == 1.0 {
+                    let gap = at(&pose, PartId::Tub, point).y - pad.y;
+                    assert!(gap.abs() < 2e-5, "state {k} raised {raise}: pad {i} is {gap} off");
+                }
+            }
         }
     }
 }
@@ -310,6 +340,54 @@ fn driveline_and_exhaust_follow_the_engine_mounts() {
     assert!(at(&pose, PartId::ExhaustFlex, body).distance(body) < 2e-3);
 }
 
+/// From the gearbox round the engine to the differential: equal wheels keep the speed, and the step is the factory's.
+#[test]
+fn the_side_shaft_hands_the_drive_on() {
+    let pose = posed(Default::default(), AudioStateSnapshot { wheel_angle: [0.1; 4], ..Default::default() });
+    let turn = |p: PartId| {
+        let x = pose[p.0 as usize].transform_vector3(Vec3::X);
+        x.y.atan2(x.x)
+    };
+    let output = turn(PartId::GearOutputShaft);
+    assert!(output < -0.3, "{output}");
+    assert!((turn(PartId::RearShaft) - output).abs() < 1e-5 && (turn(PartId::RearStepIdler) + output).abs() < 1e-5);
+    let step = -output / turn(PartId::RearPinion);
+    assert!((step - dims::REAR_STEP).abs() < 2e-3, "{step}");
+}
+
+/// The rear differential rolls with the engine: its driveshafts go along at the inner end and stay in the hub at the outer.
+#[test]
+fn rear_driveshafts_follow_the_rolling_engine() {
+    for (roll, travel) in [(-0.03f32, 0.0f32), (0.03, 0.0), (0.03, 0.03), (-0.03, -0.03)] {
+        let pose = posed(Default::default(), AudioStateSnapshot { engine_roll: [roll], suspension_travel: [travel; 4], ..Default::default() });
+        for i in 0..2 {
+            let (inner, outer) = (hp::corner(2 + i).halfshaft_inboard, crate::linkage::outer_joint(2 + i));
+            let shaft = PartId::Halfshaft.nth(2 + i);
+            let hub = at(&pose, PartId::Upright.nth(2 + i), outer);
+            assert!(at(&pose, shaft, outer).distance(hub) < 1e-4, "outer end, roll {roll}, travel {travel}");
+            // The inner joint lets the shaft slide along itself, not leave it sideways.
+            let cup = at(&pose, PartId::RearAxleFlange.nth(i), inner);
+            let off = at(&pose, shaft, inner) - cup;
+            let along = (cup - hub).normalize();
+            assert!(off.reject_from_normalized(along).length() < 1e-4 && off.length() < 3.5e-3, "inner end {off}, roll {roll}, travel {travel}");
+        }
+    }
+}
+
+/// Hoses between the rolling engine and the car keep both their ends.
+#[test]
+fn hoses_hold_on_to_engine_and_car() {
+    let hoses = || (0..3).map(|i| (PartId::OilHose.nth(i), hp::OIL_HOSES[i])).chain((0..2).map(|i| (PartId::CoolantHose.nth(i), hp::COOLANT_HOSES[i])));
+    for roll in [-0.03f32, 0.03] {
+        let pose = posed(Default::default(), AudioStateSnapshot { engine_roll: [roll], ..Default::default() });
+        for (part, [engine, body]) in hoses() {
+            assert!(at(&pose, part, engine).distance(at(&pose, PartId::EngineExternal, engine)) < 1e-5, "{:?}", part.info());
+            let off = at(&pose, part, body).distance(body);
+            assert!(off < 2e-3, "{:?} leaves the car by {off} at roll {roll}", part.info());
+        }
+    }
+}
+
 #[test]
 fn parts_that_move_together() {
     let poses: Vec<Pose> = (1..40)
@@ -318,6 +396,7 @@ fn parts_that_move_together() {
             let f = |n: usize| ((k * n) as f32 * 0.6180).fract();
             (c.front_hood, c.side_intake, c.start_cover, c.start_button) = ([f(41)], [f(43)], [f(47)], [f(53)]);
             c.ala = core::array::from_fn(|i| f(59 + 2 * i));
+            c.lift = [f(97)];
             s.shift_cut = [(k % 2) as f32];
             posed(c, s)
         })
@@ -330,8 +409,8 @@ fn parts_that_move_together() {
         assert_eq!(lead.moves_with(), lead);
         assert!(together(part(i), lead), "{:?} leaves {:?}", part(i).info(), lead.info());
         // Parts seen only in the x-ray view are not worth a mention.
-        // Nor are ids that wait for their geometry.
-        let waits = |p: PartId| p.info().0.starts_with("Reserved") || p == PartId::TestRig;
+        // Nor is the rig of the tests.
+        let waits = |p: PartId| p == PartId::TestRig;
         let shown = |p: PartId| p.info().2 as u32 != 3 && !waits(p);
         missed.extend((0..i).map(part).filter(|&o| o == o.moves_with() && lead == part(i) && shown(o) && shown(lead) && together(o, lead)).map(|o| (o.info(), lead.info())));
     }
@@ -406,6 +485,9 @@ fn the_clutch_stands_between_crank_and_gearbox() {
     }
     let closed = posed(Default::default(), AudioStateSnapshot { clutch: [1.0], ..Default::default() });
     assert!((at(&closed, PartId::ClutchPlate, Vec3::ZERO).z + powertrain::CLUTCH_LIFT).abs() < 1e-6, "it presses towards the flywheel");
+    for part in [PartId::ClutchRelease, PartId::ClutchFingers] {
+        assert!((at(&closed, part, Vec3::ZERO).z - powertrain::RELEASE_TRAVEL).abs() < 1e-6, "the bearing lets go of the fingers");
+    }
 }
 
 #[test]
@@ -413,7 +495,7 @@ fn the_brake_pedal_closes_the_pads() {
     let pose = posed(ControlState { brake: [1.0], ..Default::default() }, Default::default());
     let pad = Vec3::new(0.452, 0.379, 0.953);
     let way = at(&pose, PartId::BrakePedal, pad) - pad;
-    assert!((0.015..0.025).contains(&way.z) && way.y.abs() < 0.010, "{way}");
+    assert!((0.010..0.016).contains(&way.z) && way.y.abs() < 0.010, "{way}");
     for i in 0..4 {
         for face in [-1.0f32, 1.0] {
             let half = 0.5 * dims::ROTOR_THICKNESS;
@@ -507,4 +589,34 @@ fn a_shift_broken_off_by_the_next_stays_safe() {
             }
         }
     }
+}
+
+/// The belt touches every wheel, crosses nothing and drives all of them the right way.
+#[test]
+fn the_belt_goes_round_all_its_wheels() {
+    use drives::{belt_radius, belt_run, belt_wheels, BELT};
+    let w = belt_wheels();
+    let run = |i: usize| belt_run(i % w.len(), BELT[0]);
+    let mut turned = 0.0f32;
+    for (i, &(c, r, side)) in w.iter().enumerate() {
+        let ([from, to], next) = (run(i), run(i + 1));
+        let dir = |r: [svj_core::glam::Vec2; 2]| (r[1] - r[0]).normalize();
+        assert!((from.distance(c) - belt_radius(w[i], BELT[0]).abs()).abs() < 1e-6);
+        // Round the next wheel it bends towards that wheel, and holds it over a fair part of its rim.
+        let bend = dir([from, to]).angle_to(dir(next)).to_degrees();
+        let (_, _, way) = w[(i + 1) % w.len()];
+        assert!(bend * way > if way > 0.0 { 110.0 } else { 30.0 }, "wheel {}: {bend}", (i + 1) % w.len());
+        turned += bend;
+        // No straight run comes near any other wheel.
+        for (k, &(o, radius, _)) in w.iter().enumerate().filter(|&(k, _)| k != i && k != (i + 1) % w.len()) {
+            let t = ((o - from).dot(to - from) / from.distance_squared(to)).clamp(0.0, 1.0);
+            assert!(from.lerp(to, t).distance(o) > radius + 0.010, "run {i} at wheel {k}");
+        }
+        assert!(r > 0.0 && side.abs() == 1.0);
+    }
+    assert!((turned - 360.0).abs() < 0.01, "{turned}");
+    // The crank starts over after two turns: each wheel looks as before then (bolts of the pump, webs of the rollers).
+    let whole = |r: f32, marks: f32| { let n = 2.0 * drives::PULLEYS[1].1 / r * marks; (n - n.round()).abs() < 1e-3 };
+    assert!(whole(drives::PULLEYS[0].1, 3.0) && whole(drives::PULLEYS[2].1, 1.0) && whole(drives::PULLEYS[3].1, 1.0));
+    assert!(drives::ROLLERS.iter().all(|r| whole(r.1, 1.0)));
 }

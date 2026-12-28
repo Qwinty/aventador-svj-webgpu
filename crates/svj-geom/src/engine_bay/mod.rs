@@ -5,14 +5,19 @@
 //! authored in the frame of [`bank`]: local X outboard, local Y up the bores, local Z = car Z.
 mod airbox;
 mod ancillaries;
+mod belt;
 mod block;
 mod brace;
+mod climate;
+mod condenser;
+mod coolant_pump;
 pub mod dressing;
 mod dry_sump;
 mod exhaust;
 mod harness;
 mod heads;
 pub mod loft;
+mod oil_lines;
 pub(crate) mod plenum;
 mod radiators;
 mod shield;
@@ -86,11 +91,16 @@ pub fn build(m: &mut MeshBuffer) {
     plenum::build(m);
     airbox::build(m);
     ancillaries::build(m);
+    belt::build(m);
     tail::build(m);
+    coolant_pump::build(m);
+    climate::build(m);
+    condenser::build(m);
     exhaust::build(m);
     brace::build(m);
     trim::build(m);
     dry_sump::build(m);
+    oil_lines::build(m);
     radiators::build(m);
     dressing::build(m);
     harness::build(m);

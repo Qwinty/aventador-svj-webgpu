@@ -16,8 +16,8 @@ const THROTTLE_LEAN: f32 = 16.0;
 /// Middle of the brake's pad and the way it faces.
 const BRAKE: Vec3 = v(0.4520, 0.3790, 0.9530);
 const BRAKE_FACE: Vec3 = v(0.0, 0.780, -0.626);
-/// Where the brake's bright arm bends down behind the accelerator.
-const BRAKE_BEND: Vec3 = v(0.3640, 0.2620, 0.9680);
+/// Where the bright stalk of the accelerator's sensor bends down behind the pedal. Not the brake's arm, which hangs from above.
+const STALK_BEND: Vec3 = v(0.3640, 0.2620, 0.9680);
 
 /// Accelerator: edge of the brushed plate, x towards the tunnel and y up from its foot. It flares at the foot on the side of
 /// the brake.
@@ -60,6 +60,7 @@ pub fn build(m: &mut MeshBuffer) {
     brake(&mut t);
     t.set_part(PartId::BrakePedal);
     m.append(&t, Mat4::IDENTITY);
+    pedal_mounts(m);
     footrest(m);
     foot_plate(m);
     for side in [1.0f32, -1.0] {
@@ -162,11 +163,39 @@ fn brake(m: &mut MeshBuffer) {
     let mut rings = vec![rubber(0.0, 1.0, -0.0010), rubber(0.0, 1.0, 0.0004), rubber(-0.0006, 1.0, 0.0009)];
     rings.extend((0..=8).map(|i| rubber(-0.0012, 1.0 - i as f32 / 8.0, 0.0010)));
     loops(m, surf(M::HoseRubber), &rings, Facing::Away(f.transform_point3(heart.extend(0.0))));
-    // The arm stands on the floor: bright from the pad to a bend, then a dark neck that runs down behind the boot.
-    let upper = [f.transform_point3(v(0.0120, 0.0, 0.0010)), f.transform_point3(v(0.0260, -0.0260, -0.0040)), BRAKE_BEND + v(0.0200, 0.0480, -0.0060), BRAKE_BEND + v(0.0060, 0.0200, 0.0), BRAKE_BEND];
-    let lower = [BRAKE_BEND, BRAKE_BEND + v(0.0040, -0.0250, -0.0040), v(0.3760, 0.2050, 0.9560), v(0.3820, 0.1740, 0.9480)];
-    sweep(m, surf(M::AluminumForged), &spline(&upper, 6), &rect(0.0190, 0.0090, 0.0030), n);
-    sweep_scaled(m, surf(M::SatinBlackPlastic), &spline(&lower, 6), &rect(0.0270, 0.0120, 0.0040), v(0.0, 0.3, -0.95), |t| Vec2::splat(1.0 + 0.35 * t));
+    // The arm hangs from the bracket above (plate 723 02): from under the pad round its edge on the accelerator's side and up.
+    let dark = surf(M::SatinBlackPlastic);
+    let arm = [f.transform_point3(v(0.0060, -0.0040, 0.0010)), v(0.4300, 0.3680, 0.9640), v(0.4060, 0.3690, 0.9680), v(0.3935, 0.3860, 0.9700), v(0.3930, 0.4200, 0.9690), v(0.3990, BRACKET[0] + 0.0240, 0.9680)];
+    sweep(m, dark, &spline(&arm, 6), &rect(0.0100, 0.0140, 0.0030), v(0.0, 0.25, -0.97));
+}
+
+/// Mouth and top of the brake's bracket. Its bolt sits above the cowl, where `svj_sim::BRAKE_PEDAL` turns.
+const BRACKET: [f32; 2] = [0.4420, 0.4705];
+
+/// What of the pedals stands still: the skirt of the brake's bracket, out of which its arm comes, and the housing of the
+/// accelerator's sensor with the bright stalk that carries it down into the boot.
+fn pedal_mounts(m: &mut MeshBuffer) {
+    let dark = surf(M::SatinBlackPlastic);
+    let level = |y: f32| Mat4::from_cols(Vec3::X.extend(0.0), (-Vec3::Z).extend(0.0), Vec3::Y.extend(0.0), (Vec3::Y * y).extend(1.0));
+    let skirt = |d: f32| rounded(&[v2(0.3830 + d, -0.9985 + d), v2(0.4180 - d, -0.9985 + d), v2(0.4160 - d, -0.9540 - d), v2(0.3850 + d, -0.9540 - d)], 0.0040, 4);
+    extrude(m, dark, level(BRACKET[0]), &skirt(0.0), &[skirt(0.0022)], BRACKET[1] - BRACKET[0], 0.0006);
+    // Flange on the board with its two bolts.
+    let board = frame(v(0.4005, 0.4565, 1.0034), -Vec3::Z, Vec3::Y);
+    extrude(m, dark, shift(board, 0.0, 0.0, -0.0012), &rounded(&[v2(-0.0330, -0.0130), v2(0.0330, -0.0130), v2(0.0330, 0.0130), v2(-0.0330, 0.0130)], 0.0050, 4), &[], 0.0062, 0.0008);
+    for x in [-0.0255f32, 0.0255] {
+        hex_bolt(m, surf(M::HardwareBlackOxide), shift(board, x, 0.0, 0.0048), 0.0080, true);
+    }
+    // Sensor of the accelerator: a flat housing with its clips against the board.
+    let house = frame(v(0.3930, 0.3200, 1.0034), -Vec3::Z, Vec3::Y);
+    extrude(m, dark, shift(house, 0.0, 0.0, -0.0012), &rounded(&[v2(-0.0190, -0.0240), v2(0.0160, -0.0240), v2(0.0190, 0.0200), v2(-0.0170, 0.0200)], 0.0040, 4), &[], 0.0162, 0.0020);
+    for y in [-0.0120f32, 0.0, 0.0120] {
+        bevel_box(m, dark, shift(house, 0.0, y, 0.0156), Vec3::new(0.0260, 0.0035, 0.0030), 0.0008);
+    }
+    // Its stalk: bright down to a bend, then a dark neck behind the boot.
+    let upper = [v(0.3930, 0.3160, 0.9900), v(0.3880, 0.3060, 0.9720), STALK_BEND + v(0.0060, 0.0200, 0.0), STALK_BEND];
+    let lower = [STALK_BEND, STALK_BEND + v(0.0040, -0.0250, -0.0040), v(0.3760, 0.2050, 0.9560), v(0.3820, 0.1740, 0.9480)];
+    sweep(m, surf(M::AluminumForged), &spline(&upper, 6), &rect(0.0190, 0.0090, 0.0030), BRAKE_FACE);
+    sweep_scaled(m, dark, &spline(&lower, 6), &rect(0.0270, 0.0120, 0.0040), v(0.0, 0.3, -0.95), |t| Vec2::splat(1.0 + 0.35 * t));
 }
 
 /// Footrest: a perforated plate that leans on the toe board, open at its foot, with felt behind the upper holes.

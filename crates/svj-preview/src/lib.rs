@@ -31,6 +31,7 @@ pub fn set_pose_keys(keys: &str, control: &mut ControlState, snap: &mut AudioSta
             "clutch" => snap.clutch = [v],
             "intake" => control.side_intake = [v],
             "lift" => control.nose_lift = [v],
+            "raise" => control.lift = [v],
             "ala" => control.ala = [v; 4],
             "theta" => snap.crank_theta = [v],
             "wheel" => snap.wheel_angle = [v; 4],

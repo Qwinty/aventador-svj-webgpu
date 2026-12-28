@@ -21,7 +21,7 @@ pub struct Brake {
     pub caliper_angle: f32,
     /// Half length of the caliper body.
     half: f32,
-    /// Piston radii of one caliper half, leading to trailing.
+    /// Piston radii of one caliper half, from where the disc enters to where it leaves: the pads wear evenly only if they grow.
     pistons: &'static [f32],
 }
 
@@ -53,6 +53,15 @@ impl Brake {
     pub fn of(corner: usize) -> &'static Brake {
         if corner < 2 { &FRONT } else { &REAR }
     }
+    /// Seat of the hose on the inboard half, in the handed wheel frame. The hose leaves it inboard.
+    pub fn inlet(&self) -> Vec3 {
+        (Vec2::from_angle(self.caliper_angle) * (self.rotor_r - 0.0100)).extend(self.rotor_z - HALF_T - 0.0150 - 0.0270 - 0.0060)
+    }
+    /// Middle of the upper lug that carries the caliper (`suspension::upright`), same frame.
+    pub fn upper_lug(&self) -> Vec3 {
+        let turn = if self.caliper_angle.cos() > 0.0 { 0.40 } else { -0.40 };
+        (Vec2::from_angle(self.caliper_angle + turn) * (self.rotor_r - 0.0400)).extend(self.rotor_z - 0.0680)
+    }
 }
 
 /// Wheel frame for handed parts: +X rearwards, +Y up, +Z outboard on both sides, so the right-hand
@@ -71,8 +80,8 @@ pub fn build(m: &mut MeshBuffer) {
         caliper(&mut fixed, b, PartId::Upright);
         if axle == 1 {
             parking_caliper(&mut fixed, b, PartId::Upright);
+            parking_carrier(&mut fixed, b, PartId::Upright);
         }
-        
         drop_buried(&mut fixed);
         for corner in [axle * 2, axle * 2 + 1] {
             let at = handed_frame(corner);
@@ -267,7 +276,8 @@ fn caliper(m: &mut MeshBuffer, b: &Brake, part: PartId) {
         // Piston housings stand out behind the logo plate.
         let n = b.pistons.len() as f32;
         for (i, &pr) in b.pistons.iter().enumerate() {
-            let x = ((i as f32 + 0.5) / n * 2.0 - 1.0) * l * 0.84 * side;
+            // The disc comes in at +x on both axles while the car rolls forwards: the smallest piston stands there.
+            let x = (1.0 - (i as f32 + 0.5) / n * 2.0) * l * 0.84 * side;
             let y = chord(x) - 0.0330;
             pin(m, paint, shift(half, x, y, pad1 + 0.004), pr + 0.0065, body + 0.0050, 0.0045, 32);
         }
@@ -354,12 +364,6 @@ fn caliper(m: &mut MeshBuffer, b: &Brake, part: PartId) {
         let seat = axis(q(l * 0.985 * low.signum(), yl - 0.0105, zc * s), f.transform_vector3(Vec3::X * low.signum()));
         hex_bolt(m, steel, seat, 0.0095, false);
     }
-    // Braided feed from the inboard half towards the upright.
-    let feed = spline(
-        &[q(0.0, r - 0.010, -pad1 - body - 0.012), q(0.006, r - 0.022, -pad1 - body - 0.034), q(-0.010 * up, r - 0.060, -pad1 - body - 0.048), q(-0.030 * up, r - 0.095, -pad1 - body - 0.044)],
-        8,
-    );
-    braided_line(m, paint, &feed, 0.0042);
 }
 
 /// Script and ceramic legend on the logo plate, readable on both sides of the car.
@@ -382,11 +386,32 @@ fn caliper_text(m: &mut MeshBuffer, b: &Brake, corner: usize) {
     text(m, ink, shift(at, 0.0, r - 0.0370, z), word, &legend);
 }
 
+/// Where the parking caliper stands, angle from the local +X axis.
+const PARKING_ANGLE: f32 = 0.70;
+/// Its slide pins, to either side of its middle and inwards from the rim of the disc.
+const SLIDE: Vec2 = v2(0.0377, 0.0200);
+
+/// Carrier of the parking caliper: two arms from the bearing ring of the upright, one on each side of the motor, with the
+/// bosses both slide pins are bolted into (plate 615 02, bolts 20).
+fn parking_carrier(m: &mut MeshBuffer, b: &Brake, part: PartId) {
+    let s = Surf::new(M::AluminumCast, part);
+    let f = Mat4::from_translation(Vec3::Z * b.rotor_z) * caliper_frame(PARKING_ANGLE);
+    for k in [-1.0f32, 1.0] {
+        let tip = f.transform_point3(Vec3::new(SLIDE.x * k, b.rotor_r - SLIDE.y, -HALF_T - 0.0540));
+        let root = (Vec2::from_angle(PARKING_ANGLE - 0.46 * k) * 0.0690).extend(-0.0760);
+        let bow = f.transform_vector3(Vec3::X) * 0.0050 * k;
+        sweep_scaled(m, s, &spline(&[root, root.lerp(tip, 0.5) + bow, tip], 6), &i_beam(0.0190, 0.0240, 0.0090), Vec3::Z, |t| Vec2::splat(1.20 - 0.25 * t));
+        let boss = Mat4::from_translation(tip);
+        pin(m, s, shift(boss, 0.0, 0.0, -0.0130), 0.0128, 0.0260, 0.0020, density::round(28));
+        hex_bolt(m, s.with(M::HardwareZinc), shift(boss, 0.0, 0.0, -0.0128) * Mat4::from_rotation_x(PI), 0.0110, true);
+    }
+}
+
 /// Compact electric parking brake caliper, black, high on the side away from the main caliper.
 fn parking_caliper(m: &mut MeshBuffer, b: &Brake, part: PartId) {
     let paint = Surf::new(M::GlossBlack, part);
     let black = paint.with(M::SatinBlackPlastic);
-    let f = Mat4::from_translation(Vec3::Z * b.rotor_z) * caliper_frame(0.70);
+    let f = Mat4::from_translation(Vec3::Z * b.rotor_z) * caliper_frame(PARKING_ANGLE);
     let r = b.rotor_r;
     let outline = symmetric(
         &[(v2(0.0, r + 0.0170), 0.0), (v2(0.030, r + 0.0145), 0.012), (v2(0.047, r - 0.0080), 0.008), (v2(0.040, r - 0.0360), 0.008), (v2(0.018, r - 0.0440), 0.010), (v2(0.0, r - 0.0440), 0.0)],
@@ -398,7 +423,7 @@ fn parking_caliper(m: &mut MeshBuffer, b: &Brake, part: PartId) {
         let y = (r * r - x * x).sqrt() + 0.0100;
         bevel_box(m, paint, shift(f, x, y, -0.003), Vec3::new(0.018, 0.0110, HALF_T * 2.0 + 0.036), 0.002);
         socket_bolt(m, paint.with(M::HardwareZinc), shift(f, x * 1.15, r - 0.012, HALF_T + 0.0278), 0.0052);
-        pin(m, black, shift(f, x * 1.45, r - 0.0200, -HALF_T - 0.0500), 0.0070, 0.0470, 0.002, 18);
+        pin(m, black, shift(f, SLIDE.x * x.signum(), r - SLIDE.y, -HALF_T - 0.0500), 0.0070, 0.0470, 0.002, 18);
     }
     for (z0, h) in [(HALF_T + 0.0006, 0.0108), (-HALF_T - 0.0114, 0.0108)] {
         bevel_box(m, paint.with(M::BrakePad), shift(f, 0.0, r - 0.0200, z0 + h * 0.5), Vec3::new(0.062, 0.032, h), 0.001);
@@ -448,6 +473,18 @@ mod tests {
     }
 
     #[test]
+    fn the_smallest_piston_stands_where_the_disc_enters() {
+        for corner in 0..4 {
+            let at = handed_frame(corner) * caliper_frame(Brake::of(corner).caliper_angle);
+            let p = at.transform_point3(Vec3::new(0.1, 0.17, 0.0)) - at.transform_point3(Vec3::ZERO);
+            // Rolling forwards turns the wheel about +X; at the caliper's +x end the disc moves towards its middle.
+            let way = Vec3::X.cross(p);
+            assert!(way.dot(at.transform_vector3(Vec3::X)) < 0.0, "corner {corner}");
+            assert!(Brake::of(corner).pistons.windows(2).all(|w| w[0] < w[1]));
+        }
+    }
+
+    #[test]
     fn front_calipers_trail_and_rear_calipers_lead() {
         let mut m = MeshBuffer::default();
         build(&mut m);
@@ -457,6 +494,25 @@ mod tests {
                 m.vertices.iter().filter(|v| v.part() == PartId::Upright.nth(corner) && v.material() == M::CaliperLogo as u32).map(|v| v.pos()).collect();
             let z = script.iter().map(|p| p.z).sum::<f32>() / script.len() as f32;
             assert!(if corner < 2 { z < hub.z - 0.1 } else { z > hub.z + 0.1 }, "corner {corner}: {z}");
+        }
+    }
+
+    /// Both slide pins of the parking caliper end in cast metal of the upright's carrier.
+    #[test]
+    fn the_parking_caliper_hangs_on_the_upright() {
+        for corner in 2..4 {
+            let b = Brake::of(corner);
+            let mut m = MeshBuffer::default();
+            parking_carrier(&mut m, b, PartId::Upright);
+            let f = Mat4::from_translation(Vec3::Z * b.rotor_z) * caliper_frame(PARKING_ANGLE);
+            for k in [-1.0f32, 1.0] {
+                let end = f.transform_point3(Vec3::new(SLIDE.x * k, b.rotor_r - SLIDE.y, -HALF_T - 0.0500));
+                let near: Vec<Vec3> = m.vertices.iter().map(|v| Vec3::from(v.position)).filter(|p| p.truncate().distance(end.truncate()) < 0.0135).collect();
+                let z = near.iter().fold([f32::MAX, f32::MIN], |r, p| [r[0].min(p.z), r[1].max(p.z)]);
+                assert!(z[0] < end.z - 0.004 && z[1] > end.z + 0.004, "pin ends at {}, boss {z:?}", end.z);
+            }
+            let root = m.vertices.iter().map(|v| Vec3::from(v.position).truncate().length()).fold(f32::MAX, f32::min);
+            assert!(root < 0.0720, "the arms start on the bearing ring: {root}");
         }
     }
 }

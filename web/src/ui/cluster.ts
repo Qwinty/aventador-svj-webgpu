@@ -2,6 +2,7 @@
 import type { App } from '../contracts';
 import { FUEL_CUT_RPM, REDLINE_RPM } from '../generated/abi';
 import { DRIVE_MODES, type Controls } from '../interaction/controls';
+import { REVERSE, TOP_GEAR } from '../interaction/gears';
 import { h, latch, reword, s } from './dom';
 import { choice } from './widgets';
 
@@ -34,9 +35,19 @@ export function createCluster(app: App, controls: Controls): HTMLElement {
   const readout = h('b', {}, '0');
   const revs = h('p', { class: 'revs' }, readout, ' rpm');
 
+  // Only on the lift do the wheels turn, so only there it has gears.
+  const lower = h('button', { type: 'button', 'aria-label': 'Gear down' }, '\u2212');
+  const higher = h('button', { type: 'button', 'aria-label': 'Gear up' }, '+');
+  lower.onclick = () => controls.changeGear(-1);
+  higher.onclick = () => controls.changeGear(1);
+  const gear = h('b', {}, 'N');
+  const speed = h('span', { class: 'speed' }, '0');
+  const gears = h('div', { class: 'gears', role: 'group', 'aria-label': 'Gears' }, lower, gear, higher, h('p', {}, speed, ' km/h'));
+  gears.hidden = true;
+
   const hint = h('p', { class: 'hint', role: 'status' });
   const pedal = createPedal(controls);
-  const cluster = h('section', { class: 'cluster', 'aria-label': 'Engine' }, hint, start, modes.node, revs, scale, pedal.node);
+  const cluster = h('section', { class: 'cluster', 'aria-label': 'Engine' }, hint, start, modes.node, gears, revs, scale, pedal.node);
 
   // Live values: transforms and one short text, written only when they change.
   const setNeedle = latch((at: string) => {
@@ -48,8 +59,16 @@ export function createCluster(app: App, controls: Controls): HTMLElement {
   // Whoever is on the gas wants to see the revs, also while turning.
   const setGas = latch((on: boolean) => { cluster.classList.toggle('gas', on); });
   const setHot = latch((hot: boolean) => { readout.classList.toggle('hot', hot); });
-  app.onFrameReady(({ live: { rpm } }) => {
+  const setGear = latch((at: number) => {
+    gear.textContent = at === REVERSE ? 'R' : at === 0 ? 'N' : `${at}`;
+    lower.disabled = at === REVERSE;
+    higher.disabled = at === TOP_GEAR;
+  });
+  const setSpeed = latch((kmh: number) => { speed.textContent = `${kmh}`; });
+  app.onFrameReady(({ live: { rpm, speedKmh } }) => {
     if (!controls.visible) return;
+    setGear(controls.gear);
+    setSpeed(Math.round(Math.abs(speedKmh)));
     setNeedle(((Math.min(rpm, FUEL_CUT_RPM + 200) / SCALE_RPM) * 100).toFixed(1));
     setReadout(Math.round(rpm / READOUT_RPM) * READOUT_RPM);
     setHot(rpm >= REDLINE_RPM);
@@ -63,6 +82,8 @@ export function createCluster(app: App, controls: Controls): HTMLElement {
 
   controls.onChange(() => {
     cluster.classList.toggle('seated', !controls.director.inOrbit);
+    gears.hidden = !controls.lift.up;
+    cluster.classList.toggle('lifted', controls.lift.up);
     const on = controls.engineOn;
     reword(startWord, on ? 'Stop' : 'Start');
     start.setAttribute('aria-label', on ? 'Stop engine' : 'Start engine');

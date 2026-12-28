@@ -4,6 +4,7 @@
 //! After `real_l539_engine_standalone3` and `real_l539_engine_3` (LP700-4, engine on a stand). The struts of our
 //! rear frame and the anti-roll bar stand where the bracket's long arm is there, so both machines sit closer to
 //! the engine here.
+use super::belt::TENSIONER;
 use super::loft::*;
 use super::{ROUND_LARGE, ROUND_PIPE};
 use crate::hardware::*;
@@ -12,15 +13,15 @@ use core::f32::consts::{PI, TAU};
 use glam::{Mat4, Vec2, Vec3};
 use svj_core::hardpoints::v;
 use svj_core::{MaterialId as M, PartId};
-use svj_sim::drives::PULLEYS;
+use svj_sim::drives::{PULLEYS, ROLLERS};
 
 const CAST: Surf = Surf { mat: M::AluminumCast, part: PartId::EngineExternal };
 const BOLT: Surf = Surf { mat: M::HardwareZinc, part: PartId::EngineExternal };
 const DARK: Surf = Surf { mat: M::SatinBlackPlastic, part: PartId::EngineExternal };
 /// Bracket plate along Z: face towards the belt, face the machines are flanged to.
-const PLATE: [f32; 2] = [-1.4120, -1.4420];
-/// Radius of the rollers inside the belt.
-const ROLLER_R: f32 = 0.0200;
+pub const PLATE: [f32; 2] = [-1.4120, -1.4420];
+/// Bolts that hold the bracket on the lower timing cover.
+const LEGS: [(f32, f32); 4] = [(-0.0580, 0.4760), (0.0580, 0.4760), (-0.0560, 0.4260), (0.0560, 0.4260)];
 
 /// Local +Z towards the tail, local X = car −X.
 fn tailwards(p: Vec2, z: f32) -> Mat4 {
@@ -34,14 +35,6 @@ pub fn build(m: &mut MeshBuffer) {
     pump_and_mount(m);
 }
 
-/// Middle of the roller that runs on the inner side of the belt between the water pump and machine `i`.
-fn roller(i: usize) -> Vec2 {
-    let ((a, ra), (b, rb)) = (PULLEYS[0], PULLEYS[i]);
-    let d = (b - a).normalize();
-    let up = if d.x > 0.0 { d.perp() } else { -d.perp() };
-    (a + b) * 0.5 + up * ((ra + rb) * 0.5 - ROLLER_R - 0.0006)
-}
-
 fn bracket(m: &mut MeshBuffer) {
     let (r, l) = (PULLEYS[2].0, PULLEYS[3].0);
     let half = |c: Vec2, p: Vec2, s: f32| -> Vec<Vec2> {
@@ -50,8 +43,11 @@ fn bracket(m: &mut MeshBuffer) {
             .map(|&(x, y)| v2(x * s, y))
             .collect()
     };
-    let (pr, pl) = (roller(2), roller(3));
+    let (pr, pl) = (ROLLERS[0].0, ROLLERS[1].0);
     let mut outline = half(l, pl, 1.0);
+    // Ear that carries the tensioner, outside the belt on the slack side.
+    let t = TENSIONER;
+    outline.splice(8..9, [v2(0.1840, 0.4640), v2(t.x + 0.0200, t.y - 0.0060), v2(t.x + 0.0060, t.y - 0.0210), v2(t.x - 0.0150, t.y - 0.0170), v2(t.x - 0.0230, t.y + 0.0100)]);
     outline.extend(half(r, pr, -1.0).into_iter().rev());
     // Counter-clockwise.
     outline.reverse();
@@ -83,13 +79,11 @@ fn bracket(m: &mut MeshBuffer) {
     for (s, c, p) in [(1.0f32, l, pl), (-1.0, r, pr)] {
         rib(m, &[v2(0.0480 * s, 0.4900), v2(c.x - 0.0520 * s, c.y - 0.0130)], 0.0120);
         rib(m, &[v2(0.0500 * s, 0.5140), v2(p.x, p.y - 0.0100)], 0.0060);
-        // Post through the belt to the timing cover, with the roller on it.
-        let f = tailwards(p, -1.3440);
-        pin(m, CAST, f, 0.0085, -PLATE[0] - 1.3440 + 0.0020, 0.0010, ROUND_PIPE);
-        lathe(m, CAST, f, &fillet(&[(v2(0.0085, 0.0050), 0.0), (v2(0.0170, 0.0050), 0.0), (v2(0.0130, 0.0220), 0.003), (v2(0.0085, 0.0300), 0.0)], 3, false), ROUND_PIPE);
-        let wheel = [(v2(0.0080, 0.0380), 0.0), (v2(ROLLER_R - 0.0040, 0.0380), 0.001), (v2(ROLLER_R, 0.0396), 0.001), (v2(ROLLER_R, 0.0610), 0.001), (v2(ROLLER_R - 0.0040, 0.0620), 0.001), (v2(0.0080, 0.0600), 0.0)];
-        lathe(m, DARK, f, &fillet(&wheel, 2, false), 40);
-        hex_bolt(m, BOLT, tailwards(p, PLATE[1] + 0.0002), 0.0110, true);
+    }
+    // Legs through the belt to the timing cover, on the long bolts of the bracket.
+    for (x, y) in LEGS {
+        pin(m, CAST, tailwards(v2(x, y), -1.3596), 0.0095, -1.3596 - PLATE[0] + 0.0010, 0.0010, 22);
+        hex_bolt(m, BOLT, tailwards(v2(x, y), PLATE[1] + 0.0002), 0.0090, true);
     }
 }
 
@@ -121,8 +115,8 @@ fn alternator(m: &mut MeshBuffer, c: Vec2) {
         let neck = [(v2(0.0, 0.0), 0.0), (v2(0.0066, 0.0), 0.0), (v2(0.0066, 0.0270), 0.0006), (v2(0.0076, 0.0290), 0.0006), (v2(0.0066, 0.0330), 0.0006), (v2(0.0040, 0.0330), 0.0), (v2(0.0040, 0.0200), 0.0), (v2(0.0, 0.0200), 0.0)];
         lathe(m, CAST.with(M::SteelPolished), g, &fillet(&neck, 2, false), 20);
     }
-    // Cable post under its cap.
-    pin(m, DARK, shift(f, -0.0260, -0.0120, 0.0800), 0.0090, 0.0120, 0.0020, 20);
+    // Cable post; `climate.rs` builds what leads away.
+    pin(m, DARK, shift(f, -0.0260, -0.0120, 0.0800), 0.0070, 0.0080, 0.0010, 20);
 }
 
 /// Refrigerant compressor: clutch housing, ribbed block with four long bolts, connection block on top.
@@ -145,7 +139,7 @@ fn compressor(m: &mut MeshBuffer, c: Vec2) {
     for x in [-0.0130, 0.0130] {
         let g = top * Mat4::from_translation(v(x, 0.0085, 0.0)) * Mat4::from_rotation_x(-PI * 0.5);
         ring(m, CAST.with(M::AluminumMachined), g, 0.0060, 0.0100, 0.0070, 0.0012, 20);
-        pin(m, DARK, g, 0.0070, 0.0060, 0.0010, 20);
+        pin(m, DARK, g, 0.0070, 0.0040, 0.0010, 20);
     }
     bevel_box(m, DARK, Mat4::from_translation(v(c.x - 0.0300, c.y + 0.0420, -1.4640)), v(0.0180, 0.0160, 0.0200), 0.0020);
 }
@@ -155,9 +149,6 @@ fn pump_and_mount(m: &mut MeshBuffer) {
     let row = |w: f32, y0: f32, y1: f32, z: f32| [v(-w, y0, z), v(w, y0, z), v(w, y1, z), v(-w, y1, z)].to_vec();
     let housing = [row(0.0460, 0.3860, 0.4780, -1.3550), row(0.0460, 0.3860, 0.4780, -1.4460), row(0.0420, 0.3900, 0.4680, -1.4700), row(0.0300, 0.3840, 0.4440, -1.4960), row(0.0260, 0.3760, 0.4180, -1.5200)];
     solid(m, CAST, &housing, Facets::new(0.0100, 0.0050).step(0.03));
-    for (x, y) in [(-0.0560, 0.4720), (0.0560, 0.4720), (-0.0540, 0.4240), (0.0540, 0.4240)] {
-        hex_bolt(m, BOLT, tailwards(v2(x, y), PLATE[1] + 0.0002), 0.0090, true);
-    }
     // Pressure relief valve on the left cheek.
     let valve = [(v2(0.0, 0.0), 0.0), (v2(0.0110, 0.0), 0.0), (v2(0.0110, 0.0100), 0.001), (v2(0.0080, 0.0130), 0.001), (v2(0.0, 0.0130), 0.0)];
     lathe(m, BOLT, axis(v(0.0440, 0.4280, -1.4300), Vec3::X), &fillet(&valve, 2, false), 24);

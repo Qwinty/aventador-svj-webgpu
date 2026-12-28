@@ -16,7 +16,7 @@ pub enum XrayRole {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PartId(pub u16);
-pub const PART_COUNT: usize = 267;
+pub const PART_COUNT: usize = 284;
 
 macro_rules! parts {
     ($($id:literal * $n:literal $name:ident $role:ident),* $(,)?) => {
@@ -102,7 +102,10 @@ parts! {
     154 * 1 SteeringRack Opaque,
     155 * 1 HaldexClutch XrayOnly,
     156 * 1 TunnelTrim GlassCasing,       // ABI 5: cabin lining and armrest over the gearbox
-    157 * 3 Reserved Opaque,
+    // ABI 16: the studio's lift, all four rams of it alike. It belongs to the floor and not to the car.
+    157 * 1 LiftRing Opaque,
+    158 * 1 LiftRam Opaque,               // stretched to what stands out of the floor
+    159 * 1 LiftPad Opaque,
     // ABI 3
     160 * 1 ReverseIdler XrayOnly,        // third gear of reverse
     161 * 1 HaldexCasing GlassCasing,     // rear half of the front axle's case
@@ -149,6 +152,18 @@ parts! {
     // ABI 15: the synchronisers turn with the output shaft, one sleeve per shift rod, a ring ahead of it and one behind
     255 * 4 GearSleeve XrayOnly,
     259 * 8 BlockerRing XrayOnly,
+    // ABI 17: rear drive on the engine's right side, clutch release, belt rollers, pump shaft, hoses to the rolling engine
+    267 * 1 RearShaft Opaque,             // open shaft from the bell housing to the rear differential
+    268 * 1 RearShaftGears XrayOnly,      // its gears inside both housings, turning with it
+    269 * 1 RearStepIdler XrayOnly,       // between the gearbox output and the shaft
+    270 * 1 RearPinion XrayOnly,          // bevel pinion with the driven gear of the step
+    271 * 2 RearAxleFlange Opaque,        // L, R: outputs of the rear differential with the inner driveshaft joints
+    273 * 1 ClutchRelease XrayOnly,       // bearing on the release cylinder: only slides
+    274 * 1 ClutchFingers XrayOnly,       // turn with the cover and slide with the bearing
+    275 * 3 BeltRoller Opaque,            // guide right, guide left, tensioner
+    278 * 1 CoolantPumpShaft Opaque,
+    279 * 3 OilHose Opaque,               // flexible piece between engine and tank, one end on either
+    282 * 2 CoolantHose Opaque,           // L, R: flexible piece between engine and the fixed lower hose
 }
 
 impl PartId {

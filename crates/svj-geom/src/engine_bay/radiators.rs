@@ -4,14 +4,14 @@
 //! After photographs of stripped cars: `15_…66SZflIvUAU` and `7hgHHb-wrCE_0138` (left side of an LP700-4),
 //! `13_…4hs3rzsEMug_0104` and `17_…0739` (tail of an SVJ). Which pipe carries what is read from its route.
 use super::ancillaries::stub;
+use super::coolant_pump::{HOSE_R, NECK_R};
 use super::dressing::foil_pipe;
-use super::loft::*;
 use super::{both_sides, mirror_x, ROUND_LARGE, ROUND_PIPE};
 use crate::hardware::*;
 use crate::MeshBuffer;
 use core::f32::consts::TAU;
 use glam::{Mat4, Vec3};
-use svj_core::hardpoints::v;
+use svj_core::hardpoints::{corner_side, mirror, v, COOLANT_HOSES};
 use svj_core::{MaterialId as M, PartId};
 
 const PART: PartId = PartId::MonocoqueStatic;
@@ -26,6 +26,8 @@ const HEIGHT: f32 = 0.6500;
 /// Half width of the core and width of the tank on either side of it.
 const CORE: f32 = 0.0950;
 const TANK: f32 = 0.0330;
+/// Front of the frame round the core, along local Z.
+pub const FRAME_FACE: f32 = 0.0364;
 /// Rear wall of the tub beside the engine.
 const TUB_Z: f32 = -0.6100;
 /// Front of the tail coolers and the height of their lower edges.
@@ -41,6 +43,7 @@ pub fn build(m: &mut MeshBuffer) {
     radiator(&mut half);
     water(&mut half);
     both_sides(m, &half);
+    (0..2).for_each(|i| lower_hose(m, i));
     // Left the water goes on from the tee into the coolant pipe of the bay.
     let on = [TEE + v(0.0060, 0.0, 0.0), TEE - v(0.0240, 0.0160, -0.0200), v(0.6050, 0.7180, -1.5900), v(0.5920, 0.6720, -1.4300)];
     tube(m, BRIGHT, &bend(&on, 0.0300, 6), 0.0125, 24);
@@ -57,7 +60,7 @@ pub fn build(m: &mut MeshBuffer) {
 }
 
 /// Local X outboard, Y up the radiator, Z towards the air that comes in.
-fn plane() -> Mat4 {
+pub fn plane() -> Mat4 {
     Mat4::from_translation(FOOT) * Mat4::from_rotation_x(-LEAN)
 }
 
@@ -84,7 +87,7 @@ fn radiator(m: &mut MeshBuffer) {
         extrude(m, BLACK.with(M::MatteBlackCavity), f * Mat4::from_translation(v(CORE + TANK - 0.0002, y, 0.0040)) * Mat4::from_rotation_y(core::f32::consts::FRAC_PI_2), &slot, &[], 0.0008, 0.0);
     }
     // Black frame in front of the core, open to the duct.
-    let (w, z) = (CORE + TANK - 0.0006, 0.0284);
+    let (w, z) = (CORE + TANK - 0.0006, FRAME_FACE - 0.0080);
     let outer = rounded(&[v2(-w, -0.0240), v2(w, -0.0240), v2(w, HEIGHT + 0.0200), v2(-w, HEIGHT + 0.0200)], 0.0060, 3);
     let inner = rounded(&[v2(-CORE + 0.0040, 0.0060), v2(CORE - 0.0040, 0.0060), v2(CORE - 0.0040, HEIGHT - 0.0060), v2(-CORE + 0.0040, HEIGHT - 0.0060)], 0.0060, 3);
     extrude(m, BLACK, at(0.0, 0.0, z), &outer, &[inner], 0.0080, 0.0016);
@@ -136,7 +139,7 @@ fn band(m: &mut MeshBuffer, p: Vec3, d: Vec3, r: f32) {
     hose_clamp(m, BRIGHT.with(M::SteelPolished), axis(p, d.normalize()), r + 0.0004, 0.0080);
 }
 
-/// Water side of one radiator, left: over the wheel to the engine, below to the block, forward to the tub.
+/// Water side of one radiator, left: over the wheel to the engine, forward to the tub.
 fn water(m: &mut MeshBuffer) {
     let f = plane();
     let back = f.transform_vector3(-Vec3::Z);
@@ -151,15 +154,6 @@ fn water(m: &mut MeshBuffer) {
     tube(m, grey, &bend(&long, 0.0400, 8), 0.0135, 24);
     ring(m, grey, axis(TEE - Vec3::Y * 0.0200, Vec3::Y), 0.0150, 0.0195, 0.0120, 0.0020, ROUND_PIPE);
 
-    // Bottom hose through the wall of the bay to the water inlet on the block, which rolls a little in it.
-    let low = f.transform_point3(v(inner, 0.0380, -0.0290));
-    stub(m, grey, low + back * 0.0054, -back, 0.0185, 0.0100);
-    hose(m, Surf::new(M::HoseRubber, PartId::EngineBayTrim), &spline(&[low + back * 0.0054, low + back * 0.0200, v(0.7000, 0.2080, -0.8740), v(0.6400, 0.2300, -0.8640), v(0.5600, 0.2520, -0.8420), v(0.5060, 0.2620, -0.8320), v(0.4000, 0.2720, -0.8280), v(0.2600, 0.2880, -0.8280), v(0.1900, 0.2990, -0.8280), v(0.1500, 0.3000, -0.8280)], 6), 0.0185);
-    ring(m, RUBBER.with(M::RubberSeal), axis(v(0.5010, 0.2628, -0.8314), v(0.98, -0.16, -0.08).normalize()), 0.0180, 0.0260, 0.0100, 0.0020, ROUND_PIPE);
-    let engine = Surf::new(M::AluminumCast, PartId::EngineExternal);
-    pin(m, engine, axis(v(0.1560, 0.3000, -0.8280), -Vec3::X), 0.0135, 0.0460, 0.0008, ROUND_PIPE);
-    ring(m, engine, axis(v(0.1300, 0.3000, -0.8280), -Vec3::X), 0.0120, 0.0240, 0.0180, 0.0030, ROUND_PIPE);
-
     // Thinner pipe from the top end forward, above the duct, and down to its union on the tub.
     let cap = f.transform_point3(v(inner, HEIGHT + 0.0200, 0.0));
     stub(m, grey, cap + Vec3::Y * 0.0060, -Vec3::Y, 0.0110, 0.0100);
@@ -169,6 +163,29 @@ fn water(m: &mut MeshBuffer) {
         band(m, run[a].lerp(run[b], t), run[b] - run[a], 0.0105);
     }
     ring(m, grey, axis(v(0.6520, 0.4000, -0.6200), -Vec3::Z), 0.0100, 0.0160, 0.0120, 0.0020, 24);
+}
+
+/// Bottom hose of the radiator, left or right, through the wall of the bay to a neck on a clip. From there the flexible piece
+/// of `coolant_pump.rs` leads on: the engine rolls, this stands still.
+fn lower_hose(m: &mut MeshBuffer, i: usize) {
+    let on = |p: Vec3| mirror(p, corner_side(i));
+    let f = plane();
+    let back = f.transform_vector3(-Vec3::Z);
+    let grey = Surf::new(M::AluminumCast, PartId::EngineBayTrim);
+    let low = f.transform_point3(v(-(CORE + TANK * 0.5), 0.0380, -0.0290));
+    stub(m, BRIGHT.with(M::AluminumCast), on(low + back * 0.0054), on(-back), HOSE_R, 0.0100);
+    let [engine, body] = COOLANT_HOSES[i];
+    let d = (body - engine).normalize();
+    let end = body + d * 0.0420;
+    let mut path = [low + back * 0.0054, low + back * 0.0200, v(0.7000, 0.2080, -0.8740), v(0.6400, 0.2300, -0.8640), v(0.5600, 0.2520, -0.8420), v(0.5060, 0.2620, -0.8320), v(0.4300, 0.2700, -0.8250)].map(on).to_vec();
+    path.extend([end + d * 0.0200, end]);
+    hose(m, Surf::new(M::HoseRubber, PartId::EngineBayTrim), &spline(&path, 6), HOSE_R);
+    ring(m, RUBBER.with(M::RubberSeal), axis(on(v(0.5010, 0.2628, -0.8314)), on(v(0.98, -0.16, -0.08).normalize())), 0.0180, 0.0260, 0.0100, 0.0020, ROUND_PIPE);
+    // Neck between both: 15 mm deep in the cuff of the flexible piece, a bead before either hose.
+    pin(m, grey, axis(end + d * 0.0140, -d), NECK_R, 0.0140 + 0.0420 + 0.0150, 0.0010, 24);
+    for t in [0.0050, 0.0360] {
+        ring(m, grey, axis(body + d * t, d), 0.0130, HOSE_R * 1.08, 0.0040, 0.0012, 24);
+    }
 }
 
 /// Oil cooler with tubes across between two tanks: outer edges in X, height, Z of the front face.

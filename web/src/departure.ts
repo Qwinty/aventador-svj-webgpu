@@ -3,6 +3,9 @@
 import type { Departure, Vec3 } from './contracts';
 import { PART_COUNT, PartId, XRAY_ROLE } from './generated/abi';
 
+/** The tub alone, once the rest is gone. */
+export const TUB_S = 0.7;
+
 /** Seconds from whole to gone. The plain fade is for those who want less motion. */
 export const DEPARTURE_S: Record<Departure['way'], number> = { dissolve: 1.1, apart: 2.4 };
 
@@ -37,13 +40,15 @@ const PIECES: readonly Piece[] = [
   // Fades where it is: the closed roof of the tub stands right over it.
   { parts: [PartId.ShellStatic, PartId.InteriorStatic, PartId.BrakePedal, PartId.TunnelTrim, ...run(PartId.StartCover, 6)], turn: 1, apart: [0, 0, 0], fade: 3 },
 ];
-/** The bare carbon, when it is to go as well: last, with the cabin. */
-const TUB: Piece = { parts: [PartId.Tub, PartId.TubTunnel, PartId.TubShell], turn: 1, apart: [0, 0, 0], fade: 3 };
+/** The bare carbon, when it is to go as well: last, with the cabin. What the lift holds goes with what holds it. */
+const TUB: Piece = { parts: [PartId.Tub, PartId.TubTunnel, PartId.TubShell, ...run(PartId.LiftRing, 3)], turn: 1, apart: [0, 0, 0], fade: 3 };
 /** Bare chassis under skin and lining, which would show through the glass of the whole car. It is there before the first
  *  panel uncovers it. */
 export const COMES: ReadonlySet<number> = new Set([PartId.TubShell, PartId.TubFrame]);
 /** From this share of the whole time on. */
 const COME = 0.08;
+
+export const TUB_PARTS: ReadonlySet<number> = new Set(TUB.parts);
 
 const ALL = [...PIECES, TUB];
 /** The piece a part leaves with, or -1. */
@@ -85,8 +90,11 @@ export function depart(pose: Float32Array, body: Departure | undefined): Presenc
   }
   const parts = new Float32Array(PART_COUNT).fill(1);
   if (body.gone < COME) for (const part of COMES) parts[part] = body.gone / COME;
-  const presence: Presence = { parts, moved: 0, stay: body.tub ? 1 << PIECES.length : 0 };
-  for (const piece of body.tub ? PIECES : ALL) {
+  const tubGone = body.gone >= 1 ? body.tubGone ?? (body.tub ? 0 : 1) : 0;
+  const stays = body.gone >= 1 ? tubGone === 0 : body.tub;
+  const presence: Presence = { parts, moved: 0, stay: stays ? 1 << PIECES.length : 0 };
+  for (const part of tubGone > 0 && tubGone < 1 ? TUB.parts : []) parts[part] = lingers(tubGone);
+  for (const piece of stays || tubGone < 1 && body.gone >= 1 ? PIECES : ALL) {
     const way = ease(clamp((body.gone - piece.turn * (1 - TRAVEL)) / TRAVEL));
     const [from, to] = body.way === 'dissolve' ? [0, 1] : FADES[piece.fade];
     const faded = clamp((body.gone - from) / (to - from));

@@ -1,4 +1,4 @@
-// Winter: ice, the tree of light, bulbs, snow and studs, laid over the finished picture. No rays and no triangles of the car: what the
+// Winter: ice, the tree of light, bulbs and snow, laid over the finished picture. No rays and no triangles of the car: what the
 // ice and the lacquer mirror of tree and bulbs is worked out from their shape. After the frames are blended, because their memory of the
 // floor follows the mirrored car, and cracks drawn before it would be dragged along.
 
@@ -14,7 +14,6 @@ struct Winter {
   size: vec2f,
   /// How many of the bulbs are lit, and how much of the tree is drawn, 0 .. 1 each.
   bulbs: f32, tree: f32,
-  studs: f32,
   /// Light of the hall, 0 .. 1.
   hall: f32,
   /// How bright the glow close around lines and bulbs is, 1 as meant.
@@ -37,17 +36,14 @@ struct Winter {
 /// `first`, `last`: the numbers of the first and the last bulb of its line. In the upper half of `first` the first four bulbs keep where
 /// the lines begin: 0 splitter, 1 and 2 sills, 3 wing. `begins`: how many of all are lit when it lights up.
 struct Bulb { at: vec3f, first: u32, up: vec3f, last: u32, light: vec3f, begins: f32 }
-/// Rest pose; `part`: the wheel it turns with.
-struct Stud { at: vec3f, part: u32, up: vec3f, pad: f32 }
 
 @group(1) @binding(0) var<uniform> w: Winter;
-// 1 to 4 (and 10): the picture under it, see on_big.wgsl and on_small.wgsl.
+// 1 to 4 (and 9, 10): the picture under it, see on_big.wgsl and on_small.wgsl.
 @group(1) @binding(5) var cracks: texture_2d_array<f32>;
 @group(1) @binding(6) var repeating: sampler;
 @group(1) @binding(7) var<storage, read> bulbs: array<Bulb>;
-@group(1) @binding(8) var<storage, read> studs: array<Stud>;
 /// Blurs what is seen at a slant, for less.
-@group(1) @binding(9) var plain: sampler;
+@group(1) @binding(8) var plain: sampler;
 
 const TAU = 6.28318530718;
 const NOWHERE = vec4f(0.0, 0.0, -1.0, 1.0);

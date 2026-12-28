@@ -18,6 +18,7 @@ pub mod dims;
 pub mod gearbox;
 pub mod hardpoints;
 pub mod hotspots;
+pub mod lift;
 pub mod materials;
 pub mod parts;
 pub mod state;
@@ -31,4 +32,4 @@ pub use state::{AudioStateSnapshot, ControlState};
 pub use vertex::SurfaceVertex;
 
 /// Bump on any layout change; geometry caches key on it.
-pub const ABI_VERSION: u32 = 15;
+pub const ABI_VERSION: u32 = 17;

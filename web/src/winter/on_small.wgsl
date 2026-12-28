@@ -9,9 +9,9 @@
 @group(1) @binding(2) var surfaces: texture_multisampled_2d<u32>;
 @group(1) @binding(3) var depth: texture_depth_multisampled_2d;
 @group(1) @binding(4) var depth_below: texture_depth_multisampled_2d;
-@group(1) @binding(10) var lits: texture_multisampled_2d<f32>;
+@group(1) @binding(9) var lits: texture_multisampled_2d<f32>;
 /// What `clearing` wrote.
-@group(1) @binding(11) var cleared: texture_2d<f32>;
+@group(1) @binding(10) var cleared: texture_2d<f32>;
 
 /// `FLOOR_ID` and `NEAR` of small.wgsl.
 const FLOOR_NUMBER = 255u;

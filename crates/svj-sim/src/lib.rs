@@ -1,6 +1,6 @@
 //! Pose: a pure function of the shared state. Owner: worker-audio-sim.
 //!
-//! The floor stays at Y = 0 and the tyres stay on it. Wheel travel therefore moves the BODY: every
+//! The floor stays at Y = 0 and the tyres stay on it, unless the studio's lift holds the car up. Wheel travel therefore moves the BODY: every
 //! sprung part is carried by one body transform, and the linkage is solved so the hubs keep their
 //! height. Pivots that `svj-core` does not define are public constants here; geometry builds to them.
 pub mod drives;
@@ -12,7 +12,7 @@ pub mod steering;
 use linkage::{rack_for, solve, telescope};
 use svj_core::glam::{Mat4, Quat, Vec3};
 use svj_core::hardpoints::{self as hp, Hinge};
-use svj_core::{dims, AudioStateSnapshot, ControlState, PartId, PART_COUNT};
+use svj_core::{dims, lift, AudioStateSnapshot, ControlState, PartId, PART_COUNT};
 
 pub type Pose = [Mat4; PART_COUNT];
 
@@ -22,10 +22,13 @@ pub const BUTTON_TRAVEL: f32 = 0.0025;
 pub const PADDLE_DOWN: Hinge = Hinge { pivot: hp::v(0.438, 0.7343, 0.5676), axis: hp::v(0.0, 0.9563, 0.2924), angle_deg: 7.0 };
 /// Floor-hinged accelerator; the top edge moves forward.
 pub const THROTTLE_PEDAL: Hinge = Hinge { pivot: hp::v(0.3415, 0.215, 0.908), axis: hp::v(1.0, 0.0, 0.0), angle_deg: 7.0 };
-/// The brake pedal stands on the floor too: its pad moves forward by 19 mm.
-pub const BRAKE_PEDAL: Hinge = Hinge { pivot: hp::v(0.382, 0.180, 0.949), axis: hp::v(1.0, 0.0, 0.0), angle_deg: 5.5 };
+/// The brake pedal hangs from above (parts plate 723 02): its pad moves forward by 12 mm, as far as our wall allows.
+pub const BRAKE_PEDAL: Hinge = Hinge { pivot: hp::v(0.4005, 0.620, 0.975), axis: hp::v(1.0, 0.0, 0.0), angle_deg: -2.9 };
 /// Largest rear-wheel steering angle.
 const REAR_STEER_LIMIT: f32 = 3.0 * core::f32::consts::PI / 180.0;
+
+/// What the body does not carry along.
+const OF_THE_FLOOR: [PartId; 4] = [PartId::TestRig, PartId::LiftRing, PartId::LiftRam, PartId::LiftPad];
 
 pub fn rest_pose() -> Pose {
     [Mat4::IDENTITY; PART_COUNT]
@@ -69,6 +72,17 @@ fn rear_steer(front: f32, speed_kmh: f32) -> f32 {
     let t = ((speed_kmh - 60.0) / 60.0).clamp(0.0, 1.0);
     let phase = -1.0 + 2.0 * t * t * (3.0 - 2.0 * t);
     (front * 0.12 * phase).clamp(-REAR_STEER_LIMIT, REAR_STEER_LIMIT)
+}
+
+/// The rams of the studio's lift. None of it is there while the car stands on its wheels.
+fn rams(l: &lift::Lift, mut set: impl FnMut(PartId, Mat4)) {
+    // A part of no height would be a sheet on the floor.
+    let tall = |k: f32| if k > 0.0 { Mat4::from_scale(Vec3::new(1.0, k, 1.0)) } else { Mat4::ZERO };
+    set(PartId::LiftRing, tall(l.ring));
+    let foot = l.pad - lift::PAD;
+    set(PartId::LiftRam, tall(foot / lift::RAM));
+    // It comes out of the floor before it leaves it.
+    set(PartId::LiftPad, if foot > 0.0 { Mat4::from_translation(Vec3::Y * foot) } else { tall(l.pad / lift::PAD) });
 }
 
 /// Maps rest-pose car space to current car space for every part.
@@ -128,12 +142,19 @@ pub fn compute_pose(c: &ControlState, s: &AudioStateSnapshot, out: &mut Pose) {
     drives::pose(s, &mut set);
     flaps::pose(s, &mut set);
 
-    let body = body_transform(s.suspension_travel, c.nose_lift[0].clamp(0.0, 1.0));
+    let up = lift::at(c.lift[0].clamp(0.0, 1.0));
+    rams(&up, &mut set);
+    // What the pads carry neither rocks nor bows.
+    let on_wheels = 1.0 - up.carried;
+    let travel = s.suspension_travel.map(|t| t * on_wheels - (up.body - up.wheels));
+    let body = Mat4::from_translation(Vec3::Y * up.wheels) * body_transform(travel, c.nose_lift[0].clamp(0.0, 1.0) * on_wheels);
     let racks = [rack_for(0, c.steer[0]), rack_for(1, rear_steer(c.steer[0], s.road_speed_kmh[0]))];
     set(PartId::SteeringRack, Mat4::from_translation(Vec3::X * racks[0]));
+    let mounts = rotate_about(Vec3::Y * svj_core::crank::CRANK_Y, Vec3::Z, s.engine_roll[0]);
     for i in 0..4 {
-        let k = solve(i, &body, racks[i / 2]);
         let h = hp::corner(i);
+        let inboard = if i < 2 { h.halfshaft_inboard } else { mounts.transform_point3(h.halfshaft_inboard) };
+        let k = solve(i, &body, racks[i / 2], up.wheels, inboard);
         set(PartId::Upright.nth(i), k.upright);
         // Both pads of a disc close in on its middle plane, until a hair's breadth is left.
         let plane = h.hub + Vec3::X * hp::corner_side(i) * hp::ROTOR_PLANE[i / 2];
@@ -155,7 +176,7 @@ pub fn compute_pose(c: &ControlState, s: &AudioStateSnapshot, out: &mut Pose) {
         set(PartId::AntiRollBar.nth(i), k.bar);
     }
     for (id, m) in out.iter_mut().enumerate() {
-        if id != PartId::TestRig.0 as usize {
+        if !OF_THE_FLOOR.contains(&PartId(id as u16)) {
             *m = body * *m;
         }
     }

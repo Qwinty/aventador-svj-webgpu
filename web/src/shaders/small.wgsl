@@ -572,17 +572,11 @@ fn shade_car(p: vec3f, n_in: vec3f, id_in: u32, lit: vec3f, uv: vec2f, interior:
     if (on_wheel == WHEEL_BRONZE) { diffuse = base.f0 * (RIM_FACE + base.f0 * (RIM_SIDE - RIM_SIDE * smoothstep(0.35, 0.80, abs(n.x)))); }
   }
   if (special && id == MAT_TITANIUM_HEAT_BLUED) { f0 = blued(select(0.5 - 0.5 * n.x, 0.14, tip_liner(p) > 0.5)); }
-  // The show plate is anodized, as in `material_at`.
-  if (special && id == MAT_PLAQUE_SILVER && p.z < -2.2 && p.y < 0.45) {
-    diffuse = vec3f(0.026);
-    f0 *= 0.18;
-    alpha = 0.15;
-  }
-  // Its red letter is flat, whatever thinning has made of its normals.
-  if (special && id == MAT_ANODIZED_RED && !lamp && p.z < -2.2) {
-    diffuse = vec3f(0.10, 0.003, 0.002);
-    f0 *= 0.1;
-    alpha = 0.3;
+  // The blue band of the number plate is printed film, as in `material_at`.
+  if (special && id == MAT_ANODIZED_BLUE && p.z < -2.2) {
+    diffuse = PLATE_BLUE;
+    f0 = vec3f(0.010);
+    alpha = 0.30;
   }
   // Dyed rings, as `KIND_MODE_LEGEND` has them.
   if (special && id_in > LABELS + 4u) { diffuse = select(vec3f(0.004, 0.050, 0.160), vec3f(0.140, 0.006, 0.006), id_in > LABELS + 5u); }

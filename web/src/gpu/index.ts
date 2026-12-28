@@ -7,12 +7,13 @@ import { cameraFrame, openingOf, type CameraFrame } from './math';
 import { Overlay, Picker } from './overlay';
 import { PathTracer } from './pathtrace';
 import { Presenter } from './present';
-import { Realtime, type RealtimeFrame } from './realtime';
+import { Realtime, type Mirrored, type RealtimeFrame } from './realtime';
 import { Scene } from './scene';
 import { Farewell, Layover, Takeover } from './takeover';
 import { Bokeh, type Depths } from './bokeh';
 import { NO_SHIFT, Temporal, type Shift } from './temporal';
 import { Watch } from './watch';
+import { WheelBlur } from './wheel_blur';
 import { HIGH_QUALITY, type Quality } from '../picture/levels';
 import type { Winter } from '../winter';
 
@@ -46,13 +47,16 @@ export interface PageRenderer extends Renderer {
   stir(): void;
   /** Takes over a better ray tree, a slice per frame; the picture stays the same. */
   improve(tree: BetterTree): void;
+  /** No more of them come: gives back the room that was kept for them, over some frames; the picture stays the same. Missing
+   *  where none was kept. */
+  settle?(): void;
   /** Takes a build group that came later, over some frames; the picture stays the same. Missing where casings do not turn to glass. */
   extend?(group: GroupUpload): Promise<void>;
   /** Gets ready what `view.winter` shows, which is not there before this resolves. */
   prepareWinter(progress?: (share: number) => void): Promise<void>;
   /** Only the snow of winter moves, over a finished picture: some 30 of them a second are enough. */
   readonly drifts?: boolean;
-  /** Whether some of them are still on their way to the graphics card. */
+  /** Whether some of them are still on their way to the graphics card, or the room for them on its way back. */
   readonly improving: boolean;
   /** From the next frame on. The picture goes over without a break. */
   setQuality(quality: Quality): void;
@@ -68,7 +72,7 @@ const LEAVES_S = 0.2;
 export const createRenderer = async (...[canvas, geometry, card]: Parameters<CreateRenderer>): Promise<PageRenderer> => {
   const gpu = await card;
   const { device, adapter } = gpu;
-  const compileRest = compileInTurns(device);
+  const compileRest = compileInTurns(device, (label) => gpu.onCompiled(label));
   const scene = await Scene.create(gpu, geometry);
   // Not in one breath: Chrome's graphics process reads all these shaders before it brings the next picture to the screen.
   const first = Realtime.create(gpu, scene);
@@ -88,7 +92,7 @@ export const createRenderer = async (...[canvas, geometry, card]: Parameters<Cre
   // For benchmark and check scripts; the contract's stats() stays minimal.
   Object.assign(globalThis, {
     __svjTimer: { reset: () => timer.reset(), averages: () => timer.averages(), memory: () => gpu.bufferBytes, pick: async (x: number, y: number) => (await picker.pick([[x, y]]))[0], look: (points: [number, number][]) => picker.pick(points, true),
-      cull: (on: boolean) => { realtime.culls = on; }, stage: () => takeover.stage, pixels: () => presenter.readPixels() },
+      cull: (on: boolean) => { realtime.culls = on; }, stage: () => takeover.stage, settle: () => scene.trees.settle(), pixels: () => presenter.readPixels() },
   });
 
   /** The frame as far as its pipelines are there yet: real time until the path tracer is. */
@@ -112,6 +116,9 @@ export const createRenderer = async (...[canvas, geometry, card]: Parameters<Cre
   };
   const coarser = (camera: CameraFrame): CameraFrame => ({ ...camera, pixelAngle: camera.pixelAngle * (size.height / drawn.height) });
   const bokeh = new Bokeh(gpu);
+  const wheelBlur = new WheelBlur(gpu);
+  const turnsBelow = (encoder: GPUCommandEncoder, input: FrameInput, camera: CameraFrame): Mirrored => (picture, depth, width, height) =>
+    wheelBlur.draw('floor', encoder, timer, picture, depth, camera, input, width, height);
   const accumulated = new Watch();
   const shown = new Watch();
   /** What lies over the picture and changes without it. */
@@ -168,7 +175,8 @@ export const createRenderer = async (...[canvas, geometry, card]: Parameters<Cre
   };
 
   /** A real-time frame blended with the ones before it. */
-  const drawLive = (input: FrameInput, camera: CameraFrame, leaving: number, prepare: (encoder: GPUCommandEncoder) => void) => {
+  const drawLive = (asked: FrameInput, camera: CameraFrame, leaving: number, prepare: (encoder: GPUCommandEncoder) => void) => {
+    const input = wheelBlur.placed(asked);
     scene.flames = effects.update(input);
     effects.resize(drawn.width, drawn.height);
     const shift = temporal.begin(input, camera, quality.scale < 1);
@@ -177,8 +185,9 @@ export const createRenderer = async (...[canvas, geometry, card]: Parameters<Cre
     scene.screens.draw(timer, input.live, camera);
     const encoder = device.createCommandEncoder();
     prepare(encoder);
-    const now = realtime.frame(encoder, timer, input.view.body?.inside ?? 0, temporal.steady);
+    const now = realtime.frame(encoder, timer, input.view.body?.inside ?? 0, temporal.steady, turnsBelow(encoder, input, camera));
     const picture = temporal.blend(encoder, timer, now, size.width, size.height);
+    wheelBlur.draw('screen', encoder, timer, picture.hdr, now.depth, camera, input, size.width, size.height);
     const hdr = throughLens(encoder, input, camera, now, picture.hdr);
     layover.leave(encoder, timer, hdr, leaving);
     presenter.draw(encoder, timer, { ...picture, hdr: wintry(encoder, input, camera, now, drawn, shift.jitter, hdr) }, overlay.draw(encoder, timer, input.view), effects.draw(encoder, timer, input, camera, now));
@@ -293,10 +302,11 @@ export const createRenderer = async (...[canvas, geometry, card]: Parameters<Cre
       return true;
     },
     frame(asked) {
-      const input = possible(asked);
-      const camera = cameraFrame(input.camera, size.width, size.height);
-      const beauty = input.view.aov === 'beauty' || input.view.aov === 'clay';
-      const blended = input.mode === 'realtime' && beauty;
+      const wanted = possible(asked);
+      const camera = cameraFrame(wanted.camera, size.width, size.height);
+      const beauty = wanted.view.aov === 'beauty' || wanted.view.aov === 'clay';
+      const blended = wanted.mode === 'realtime' && beauty;
+      const input = blended ? wheelBlur.placed(wanted) : wanted;
       if (!blended) temporal.forget();
       if (input.mode === 'realtime') scene.shares.update(input.pose, input.view, 1 / 60);
       scene.flames = effects.update(input);
@@ -320,8 +330,9 @@ export const createRenderer = async (...[canvas, geometry, card]: Parameters<Cre
         pathTracer.frame(encoder, timer, beauty, openingOf(input.view.lens, camera));
         presenter.draw(encoder, timer, { hdr: under ? wintry(encoder, input, camera, under, drawn, NO_SHIFT.jitter, pathTracer.output) : pathTracer.output, glass: null }, overlay.draw(encoder, timer, input.view), effects.draw(encoder, timer, input, camera, null));
       } else {
-        const now = realtime.frame(encoder, timer, input.view.body?.inside ?? 0, blended ? temporal.steady : null);
+        const now = realtime.frame(encoder, timer, input.view.body?.inside ?? 0, blended ? temporal.steady : null, blended ? turnsBelow(encoder, input, camera) : null);
         let picture = blended ? temporal.blend(encoder, timer, now, size.width, size.height) : now;
+        if (blended) wheelBlur.draw('screen', encoder, timer, picture.hdr, now.depth, camera, input, size.width, size.height);
         if (blended) picture = { ...picture, hdr: wintry(encoder, input, camera, now, drawn, shift.jitter, throughLens(encoder, input, camera, now, picture.hdr)) };
         presenter.draw(encoder, timer, picture, overlay.draw(encoder, timer, input.view), effects.draw(encoder, timer, input, camera, now));
       }
@@ -343,6 +354,7 @@ export const createRenderer = async (...[canvas, geometry, card]: Parameters<Cre
     get baking() { return scene.shares.busy; },
     get live() { return takeover.stage === 'live'; },
     improve: (tree) => scene.trees.improve(tree),
+    settle: () => scene.trees.settle(),
     extend: (group) => scene.extend(group),
     prepareWinter: (progress = () => {}) => winterComes ??= import('../winter').then(async (module) => { winter = await module.Winter.create(gpu, { code: module.winterCode, format: 'rgba16float', scene, pictures: ['textureUintMs', 'depthMs', 'textureUnfilterable'], corners: { entry: 'scan', count: scene.vertexCount } }, progress); })
       .catch((error: unknown) => { winterComes = undefined; throw error; }),

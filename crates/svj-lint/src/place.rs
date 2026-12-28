@@ -26,6 +26,8 @@ pub fn floating(m: &Model, contacts: &[Contact]) -> Vec<Hit> {
         }
         anchored.insert(*area.iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))).unwrap().0);
     }
+    // The four of the lift stand on the floor, each by itself.
+    anchored.extend((0..m.solids.len()).filter(|&i| family(m.solids[i].part) == "LiftRing").map(|i| roots[i]));
     let mut islands: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
     for (i, &r) in roots.iter().enumerate().filter(|(_, r)| !anchored.contains(r)) {
         islands.entry(r).or_default().push(i as u32);
@@ -223,7 +225,7 @@ fn twin(part: u16) -> Option<u16> {
     }
     let first = part - i as u16;
     let (_, n, ..) = PartId::TABLE.iter().find(|t| t.0 == first)?;
-    if [2, 4].contains(n) && !["Camshaft", "ShiftRod", "GearSleeve", "Reserved"].contains(&name) {
+    if [2, 4].contains(n) && !["Camshaft", "ShiftRod", "GearSleeve"].contains(&name) {
         return (i % 2 == 0).then_some(part + 1);
     }
     let other = format!("{}R", name.strip_suffix('L')?);

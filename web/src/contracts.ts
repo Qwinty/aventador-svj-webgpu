@@ -139,7 +139,7 @@ export interface ViewSettings {
 }
 
 export interface WinterAmounts {
-  ice: number; tree: number; bulbs: number; snow: number; studs: number;
+  ice: number; tree: number; bulbs: number; snow: number;
   /** The first flake: 1 up in the air .. 0 landed .. -1 gone, as when missing; and where it lands (x, z), from where the ice spreads. */
   star?: number;
   land?: readonly [number, number];
@@ -162,6 +162,8 @@ export interface Departure {
   gone: number;
   /** The carbon tub stays. */
   tub: boolean;
+  /** Once the body is gone the tub can go or come by itself: share of that way, 0 there .. 1 gone. Without it `tub` holds. */
+  tubGone?: number;
   /** How far the casings of engine and gearbox have turned to glass, 0 .. 1. Only once the body is gone. */
   inside: number;
 }
@@ -171,6 +173,8 @@ export interface FrameInput {
   camera: CameraState;
   /** PART_COUNT column-major mat4x4<f32>, rest-pose car space → current car space. */
   pose: Float32Array<ArrayBuffer>;
+  /** How fast the picture shows the wheels turn, radians per second; missing when they stand. */
+  turning?: readonly number[];
   view: ViewSettings;
   /** What is left of the parts that leave with the body; null while it is whole. */
   presence: Presence | null;

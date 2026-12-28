@@ -1,10 +1,10 @@
-// Winter: black ice, bulbs along the edges of the car, a tree of light, snow, and studs in its tyres. All of it is laid over the
+// Winter: black ice, bulbs along the edges of the car, a tree of light, and snow. All of it is laid over the
 // finished picture by pipelines of its own; see winter.wgsl. Nothing of this is loaded, compiled or on the graphics card until
 // somebody asks for it: import it with `import()`.
 import type { FrameInput, Vec3, WinterAmounts } from '../contracts';
 import type { BindingKind, FrameTimer, Gpu } from '../gpu/device';
 import { openingOf, type CameraFrame } from '../gpu/math';
-import { bulbsAlong, LINES, SLICES, studsOf, type Places } from './places';
+import { bulbsAlong, LINES, SLICES, type Places } from './places';
 import { cracksCode, edgesCode } from './shaders';
 
 export { winterCode } from './shaders';
@@ -63,20 +63,20 @@ export interface Host {
 export interface Under { pictures: readonly GPUTextureView[]; width: number; height: number; jitter: readonly [number, number]; coarse: boolean }
 
 /** The numbers of the kinds in winter.wgsl. They are one pipeline, because each takes its share of the browser's store of shaders. */
-const Kind = { stud: 0, tree: 1, wire: 2, bulb: 3, flake: 4, star: 5 } as const;
+const Kind = { tree: 1, wire: 2, bulb: 3, flake: 4, star: 5 } as const;
 export const LAID: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
 
 interface Placed { buffer: GPUBuffer; count: number }
 /** What both renderers draw it with. */
-export interface Common { uniform: GPUBuffer; samplers: readonly [sharp: GPUSampler, plain: GPUSampler]; cracks: GPUTexture; bulbs: Placed; studs: Placed }
+export interface Common { uniform: GPUBuffer; samplers: readonly [sharp: GPUSampler, plain: GPUSampler]; cracks: GPUTexture; bulbs: Placed }
 interface Made { layout: GPUBindGroupLayout; ground: GPURenderPipeline; things: GPURenderPipeline }
 
 /** Works beside the page: every step is a small one. */
 export async function commonOf(gpu: Gpu, host: Pick<Host, 'scene' | 'corners'>, step: () => void): Promise<Common> {
   const sampler = (maxAnisotropy: number) => gpu.device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy });
   const placed = (label: string, { words, count }: Places): Placed => ({ buffer: gpu.buffer(label, words.byteLength, GPUBufferUsage.STORAGE, words), count });
-  const [cracks, [bulbs, studs]] = await Promise.all([crackedIce(gpu, step), farthest(gpu, host).then((found) => { step(); return [bulbsAlong(found), studsOf(found)] as const; })]);
-  return { uniform: gpu.buffer('winter', UNIFORM_BYTES, GPUBufferUsage.UNIFORM), samplers: [sampler(4), sampler(1)], cracks, bulbs: placed('bulbs', bulbs), studs: placed('studs', studs) };
+  const [cracks, bulbs] = await Promise.all([crackedIce(gpu, step), farthest(gpu, host).then((found) => { step(); return bulbsAlong(found); })]);
+  return { uniform: gpu.buffer('winter', UNIFORM_BYTES, GPUBufferUsage.UNIFORM), samplers: [sampler(4), sampler(1)], cracks, bulbs: placed('bulbs', bulbs) };
 }
 /** Hears of the steps of `commonOf` and `more` others. */
 export const steps = (more: number, progress: (share: number) => void) => {
@@ -100,19 +100,18 @@ export function describe(gpu: Gpu, { uniform }: Common, input: FrameInput, winte
   w.set(camera.viewProjection);
   w.set([
     ...camera.eye, camera.pixelAngle, ...camera.right, winter.clock ?? input.timeS, ...camera.up, winter.ice < 1 ? winter.ice * (REACH + 1) - 1 : 2 * REACH, ...camera.forward, winter.snow,
-    width, height, bulbs, tree, winter.studs * (1 - smooth((Math.abs(input.live.speedKmh) - 2) / 8)), lit, 1, 16, under.width, under.height, ...under.jitter,
+    width, height, bulbs, tree, lit, 1, 16, 0, under.width, under.height, ...under.jitter,
     ...(winter.land ?? LAND), winter.star ?? -1, solid, radius, radius > 0 ? 1 / focus : 0, ...at,
   ], 16);
   gpu.device.queue.writeBuffer(uniform, 0, w);
   return { winter, tree, bulbs };
 }
 
-/** What stands and hangs in the air, and the studs, by the pipeline of `thing`. */
-export function drawThings(pass: GPURenderPassEncoder, { studs, bulbs }: Common, there: There, coarse: boolean): void {
+/** What stands and hangs in the air, by the pipeline of `thing`. */
+export function drawThings(pass: GPURenderPassEncoder, { bulbs }: Common, there: There, coarse: boolean): void {
   const { winter } = there;
   // One over the other in this order.
   const run = (kind: keyof typeof Kind, count: number, amount: number) => { if (amount > 0) pass.draw(4, count, 0, Kind[kind] << 16); };
-  run('stud', studs.count, winter.studs);
   run('tree', TREE, there.tree);
   run('wire', (bulbs.count - 1) * SAG, there.bulbs);
   run('bulb', bulbs.count * 2, there.bulbs);
@@ -128,7 +127,7 @@ export class Winter {
   static async create(gpu: Gpu, host: Host, progress: (share: number) => void): Promise<Winter> {
     const { device } = gpu;
     const step = steps(2, progress);
-    const layout = gpu.layout('winter', GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, ['uniform', 'textureUnfilterable', ...host.pictures, 'textureArray', 'sampler', 'read', 'read', 'sampler']);
+    const layout = gpu.layout('winter', GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, ['uniform', 'textureUnfilterable', ...host.pictures, 'textureArray', 'sampler', 'read', 'sampler']);
     const both = device.createPipelineLayout({ bindGroupLayouts: [host.scene.layout, layout] });
     const module = gpu.module('winter', host.code);
     const pipeline = async (name: string, vertex: string, topology: GPUPrimitiveTopology, blend?: GPUBlendState) => {
@@ -154,7 +153,7 @@ export class Winter {
     const there = describe(gpu, common, input, winter, camera, under, width, height);
     const pass = encoder.beginRenderPass({ ...timer.pass('winter'), colorAttachments: [{ view: out, loadOp: 'clear', storeOp: 'store' }] });
     pass.setBindGroup(0, host.scene.bindings);
-    pass.setBindGroup(1, gpu.bind('winter', made.layout, [common.uniform, picture, ...under.pictures, common.cracks.createView(), common.samplers[0], common.bulbs.buffer, common.studs.buffer, common.samplers[1]]));
+    pass.setBindGroup(1, gpu.bind('winter', made.layout, [common.uniform, picture, ...under.pictures, common.cracks.createView(), common.samplers[0], common.bulbs.buffer, common.samplers[1]]));
     pass.setPipeline(made.ground);
     pass.draw(3);
     pass.setPipeline(made.things);
