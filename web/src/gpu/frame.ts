@@ -32,6 +32,15 @@ export const RIMS_AT = PACE_AT + 4;
 export const SEATS_AT = RIMS_AT + 16;
 export const FRAME_WORDS = SEATS_AT + 4;
 
+/** Words of `Frame`: `exhaust` and `exhaust_behind`. */
+export const EXHAUST_AT = 59;
+/** Below this no wall of the exhaust is seen to glow, however dark it is around it. */
+const EXHAUST_DARK_K = 760;
+const COLD_K = 293;
+/** What the picture shows of a wall's temperature: below the glow nothing changes, and steps of a kelvin nobody sees. */
+export const wallOf = (k: number): number => (k < EXHAUST_DARK_K ? COLD_K : Math.min(2000, Math.round(k)));
+export const glows = (exhaustK: readonly number[]): boolean => exhaustK.some((k) => k >= EXHAUST_DARK_K);
+
 /** So many pictures long. */
 const SWITCHES = 24;
 
@@ -108,7 +117,7 @@ export function writeFrame(w: Float32Array<ArrayBuffer>, { view, live, timeS }: 
   w.set([width, height], 48);
   u.set([0, AOVS.indexOf(view.aov), floor, paint, 0], 50);
   w[55] = live.cabinLight;
-  w.set([live.rpm, live.gear, live.speedKmh, live.exhaustTempK, live.overrunFlash, live.driveMode, live.heat], 56);
+  w.set([live.rpm, live.gear, live.speedKmh, 0, 0, live.driveMode, live.heat], 56);
   // The lamps that somebody switches shine by the table of materials.
   const light = lamps.write(w, view) + switched(live.gear, live.brake);
   // Panes, floor and the strips at nose and tail go with these lamps. Without the body its gains are for the mechanics alone (`hallFor`).
@@ -118,6 +127,9 @@ export function writeFrame(w: Float32Array<ArrayBuffer>, { view, live, timeS }: 
   w[WALLS_AT] = left;
   w[WALLS_AT + 1] = right;
   u[DISCS_AT] = live.discsK.reduce((word, k, axle) => word | (Math.min(0x7fff, glowOf(k) * 16) << (16 * axle)), lightsUp(live.brake) ? 1 << 31 : 0);
+  const [head, merge, behind] = live.exhaustK.map(wallOf);
+  u[EXHAUST_AT] = (head * 16) | ((merge * 16) << 16);
+  w[EXHAUST_AT + 1] = behind;
   w[JITTER_AT + 2] = beauty ? view.headlights : 0;
   w[JITTER_AT + 4] = beauty ? view.dust : 0;
   for (let i = 0; i < PAINT_FRONTS; i++) w[JITTER_AT + 5 + i] = view.repaint?.fronts[i]?.at ?? 0;

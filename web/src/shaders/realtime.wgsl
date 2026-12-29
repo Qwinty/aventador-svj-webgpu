@@ -1097,6 +1097,19 @@ fn disc_light(s: Surface) -> vec3f {
   let d2 = dot(to, to);
   return disc_glow(front, 0.165, 0.0) * (saturate1(dot(s.n, to) * inverseSqrt(d2) * 0.8 + 0.2) * 0.012 / (d2 + 0.025));
 }
+/// The same for the pipes of the exhaust, as one glowing rod per bank from the first bends to where they merge. No ray asks what stands
+/// between: it ends after 40 cm, and only what looks at the rod has it.
+fn exhaust_light(s: Surface) -> vec3f {
+  let hottest = exhaust_walls();
+  if (max(hottest.x, hottest.y) < 760.0) { return vec3f(0.0); }
+  let from_a = on_bank_a(s.rest) - vec3f(0.305, 0.445, -0.770);
+  let rod = vec3f(0.025, 0.045, -0.180);
+  let t = saturate1(dot(from_a, rod) / dot(rod, rod));
+  let to = rod * t - from_a;
+  let d2 = dot(to, to);
+  let n = vec3f(select(-s.n.x, s.n.x, s.rest.x > 0.0), s.n.yz);
+  return exhaust_glow(mix(hottest.x - 30.0, hottest.y, t)) * (max(dot(n, to), 0.0) * inverseSqrt(d2) * 0.0038 / (d2 + 0.004) * square(saturate1(1.0 - d2 / 0.16)));
+}
 /// One surface under one pixel. What it mirrors of the car is left to the ray stage when the
 /// half-resolution image cannot tell; satin metal hides its own edges.
 /// `half`: it stands for a texel of the broad light of paint, and only that is wanted.
@@ -1153,7 +1166,7 @@ fn shade_surface(item: u32, share: f32, surface: Surface, d: vec3f, t: f32, pixe
     }
   }
   var c = m.emission + direct * visible;
-  if (!ONLY_PAINT) { c += disc_light(s) * (m.diffuse + m.a.f0); }
+  if (!ONLY_PAINT) { c += (disc_light(s) + exhaust_light(s)) * (m.diffuse + m.a.f0); }
   let narrow_a = m.a.f90 > 0.0 && min(m.a.alpha.x, m.a.alpha.y) < NARROW && !threads;
   let narrow = m.a.f90 > 0.0 && m.a.alpha.x < NARROW && !threads;
   let bare = major && max(m.a.alpha.x, m.a.alpha.y) < 0.06;

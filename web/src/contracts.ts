@@ -179,7 +179,7 @@ export interface FrameInput {
   /** What is left of the parts that leave with the body; null while it is whole. */
   presence: Presence | null;
   /** Live engine values for emissive parts and screens. */
-  live: { rpm: number; /** Opening of the throttle plates, 0..1. */ throttle: number; gear: number; speedKmh: number; exhaustTempK: number; overrunFlash: number; driveMode: number; engineRunning: boolean; /** Lamps in the cabin, 0 off .. 1 on. */ cabinLight: number; /** Brake discs, front and rear. */ discsK: readonly [number, number]; /** How far the pads are pressed on them, 0..1. */ brake: number; /** What the dash shows of oil and water: `heatOf` in cooling.ts. */ heat: number };
+  live: { rpm: number; /** Opening of the throttle plates, 0..1. */ throttle: number; gear: number; speedKmh: number; exhaustTempK: number; overrunFlash: number; driveMode: number; engineRunning: boolean; /** Lamps in the cabin, 0 off .. 1 on. */ cabinLight: number; /** Brake discs, front and rear. */ discsK: readonly [number, number]; /** Walls of the exhaust, `Exhaust.kelvin`; `exhaustTempK` is the gas that leaves it. */ exhaustK: readonly [number, number, number]; /** How far the pads are pressed on them, 0..1. */ brake: number; /** What the dash shows of oil and water: `heatOf` in cooling.ts. */ heat: number };
   timeS: number;
 }
 
@@ -258,6 +258,8 @@ export interface App {
   /** How hot the discs are. */
   readonly brakes: import('./brakes').Brakes;
   readonly cooling: import('./cooling').Cooling;
+  /** How hot the walls of the exhaust are. */
+  readonly exhaust: import('./exhaust').Exhaust;
   /** Drawn by the big renderer: only that has lens and airflow. */
   readonly isBig: boolean;
   /** Whether casings can turn to glass: not on a phone. */

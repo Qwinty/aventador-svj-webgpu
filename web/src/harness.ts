@@ -30,6 +30,8 @@ export interface CaptureRequest {
   control?: Record<string, number | number[]>;
   /** How hot the brake discs are, front and rear; cold unless said. */
   discsK?: [number, number];
+  /** How hot the walls of the exhaust are, as `Exhaust.kelvin`; cold unless said. */
+  exhaustK?: [number, number, number];
   /** How warm water and oil are, C; `IN_STILLS` unless said. */
   warmC?: [number, number];
   /** What differs from `HIGH_QUALITY`. */
@@ -61,6 +63,7 @@ export function installHarness({ app, renderer, geometry, improve, buildInput, f
       [value].flat().forEach((v, i) => app.shared.setControl(name as ControlName, v, i));
     }
     app.brakes.kelvin = r.discsK ?? [293, 293];
+    app.exhaust.kelvin = r.exhaustK ?? [293, 293, 293];
     app.cooling.show(r.warmC ?? IN_STILLS);
     // As on the page, where the interaction layer fades it.
     if (r.control?.cabin_light === undefined) app.shared.setControl('cabin_light', Math.max(...[0, 1].map((i) => app.shared.getControl('door', i))) > 0 ? 1 : 0);

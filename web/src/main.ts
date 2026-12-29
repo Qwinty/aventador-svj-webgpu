@@ -7,6 +7,7 @@
 import { createAudio } from './audio';
 import { Brakes, WARM_K } from './brakes';
 import { Cooling } from './cooling';
+import { Exhaust } from './exhaust';
 import { OrbitCamera } from './camera';
 import type { App, FrameInput, RenderMode, ViewSettings } from './contracts';
 import { depart, hallFor } from './departure';
@@ -243,6 +244,7 @@ async function main() {
   const slowMotion = new SlowMotion();
   const brakes = new Brakes();
   const cooling = new Cooling();
+  const exhaust = new Exhaust();
   const wheels = new Turning();
   const inside = new Inside(groups.includes('cutaway') ? whole3d : null, () => renderer);
   const buildInput = (mode: RenderMode, dt: number, timeS: number): FrameInput => {
@@ -253,10 +255,11 @@ async function main() {
     d.forEach((v, i) => shared.setControl('listener_forward', v / len, i));
     shared.setControl('xray', view.body?.inside ?? 0);
     const state = shared.refresh();
-    // Captures say themselves how warm brakes and engine are.
+    // Captures say themselves how warm brakes, engine and exhaust are.
     if (!harness) {
       brakes.update(shared, timeS);
       cooling.update(shared, timeS);
+      exhaust.update(shared, timeS);
     }
     slowMotion.apply(state, dt);
     const turning = wheels.read([...new Float32Array(state.buffer, SnapshotField.wheel_angle.at * 4, SnapshotField.wheel_angle.n)], dt);
@@ -284,6 +287,7 @@ async function main() {
         engineRunning: shared.snapshot('engine_state') > 0,
         cabinLight: shared.getControl('cabin_light') * lit(PartId.InteriorStatic),
         discsK: brakes.kelvin,
+        exhaustK: exhaust.kelvin,
         brake: shared.getControl('brake'),
         heat: cooling.heat,
       },
@@ -315,6 +319,7 @@ async function main() {
     slowMotion,
     brakes,
     cooling,
+    exhaust,
     isBig: !isSmall,
     seesInside: !isSmall || !touched,
     // Of the small car there may be more later.

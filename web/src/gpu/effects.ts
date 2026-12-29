@@ -4,6 +4,7 @@ import { DARK_K, smokeOf } from '../brakes';
 import type { FrameInput, Vec3 } from '../contracts';
 import { PartId } from '../generated/abi';
 import type { FrameTimer, Gpu } from './device';
+import { glows } from './frame';
 import { outOfView, type CameraFrame } from './math';
 import type { RealtimeFrame } from './realtime';
 import type { Scene } from './scene';
@@ -186,7 +187,7 @@ export class Effects {
     const roof = input.live.cabinLight > 0 && camera.eye[1] < ROOF_LAMPS_Y && inView(camera.viewProjection, ROOF_LAMPS);
     const air = input.view.headlights > 0 && seen !== null && inView(camera.viewProjection, BEAMS);
     const fire = seen !== null && this.flames.flame !== null && (inView(camera.viewProjection, FIRE) || inView(camera.mirrorViewProjection, FIRE));
-    this.stirring = vapour || fire || input.live.discsK.some((k) => k > DARK_K);
+    this.stirring = vapour || fire || input.live.discsK.some((k) => k > DARK_K) || glows(input.live.exhaustK);
     if (!vapour && !flare && !roof && !air && !fire) return null;
 
     const { gpu, scene, lamps } = this;

@@ -1,9 +1,10 @@
 // Spreads the samples of the real-time picture over several frames. See shaders/temporal.wgsl.
-import { glowOf, GLOWS_FROM_K } from '../brakes';
+import { glowOf } from '../brakes';
 import type { FrameInput, Vec3 } from '../contracts';
 import { COMES, halfThere, LEAVES } from '../departure';
 import { PART_COUNT, PartId } from '../generated/abi';
 import type { FrameTimer, Gpu } from './device';
+import { wallOf } from './frame';
 import { dot, lengthwise, movement, stray, sub, travel, type CameraFrame } from './math';
 import type { RealtimeFrame, RealtimeOutput } from './realtime';
 import type { Scene } from './scene';
@@ -60,8 +61,9 @@ const BLURS = 10;
 /** Points of the car that tell how fast it moves over the picture: at the wheels, near the nose and the tail. */
 const WATCHED: Vec3[] = [[0.9, 0.4, 1.35], [-0.9, 0.4, 1.35], [0.9, 0.4, -1.35], [-0.9, 0.4, -1.35], [0, 0.6, 2.3], [0, 0.8, -2.2]];
 
-/** Everything the picture takes from the running engine. What does not glow yet changes nothing by cooling slowly. */
-export const liveKey = (live: FrameInput['live']): string => JSON.stringify({ ...live, exhaustTempK: Math.max(GLOWS_FROM_K, live.exhaustTempK), discsK: live.discsK.map(glowOf) });
+/** Everything the picture takes from the running engine. What does not glow yet changes nothing by cooling slowly; gas and bangs
+ *  show only in vapour and flames, which `Effects` looks after. */
+export const liveKey = (live: FrameInput['live']): string => JSON.stringify({ ...live, exhaustTempK: 0, overrunFlash: 0, exhaustK: live.exhaustK.map(wallOf), discsK: live.discsK.map(glowOf) });
 
 interface Seen {
   camera: CameraFrame;

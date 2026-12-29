@@ -49,8 +49,11 @@ struct Frame {
   paint: u32, accumulated: u32,
   /// The lamps in the cabin, 0 off .. 1 on.
   cabin_light: f32,
-  rpm: f32, gear: f32, speed: f32, exhaust_k: f32,
-  overrun: f32, drive_mode: f32,
+  rpm: f32, gear: f32, speed: f32,
+  /// How hot the walls of the exhaust are, K: in sixteenths the hottest place of the pipes at the head (lower half) and where
+  /// three of them merge; then catalysts and the pipe behind. See `exhaust_kelvin`.
+  exhaust: u32, exhaust_behind: f32,
+  drive_mode: f32,
   /// What the dash shows: where the oil stands on its scale, 0 .. 1, and twice the lamp (`LAMP` in cooling.ts).
   heat: f32,
   /// Bit 0: there is nothing for rays to hit. Bit 1: some parts are half there. Bit 2: the lists of

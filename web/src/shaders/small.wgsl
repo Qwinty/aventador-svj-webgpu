@@ -665,6 +665,11 @@ fn shade_car(p: vec3f, n_in: vec3f, id_in: u32, lit: vec3f, uv: vec2f, interior:
   if (interior) { c += burning_inside(p, n, id_in, cv, diffuse + base.f0 * 0.35 + 0.012 * base.coat); }
   // Of the whole disc alike: on the lift `p` is no longer where the car stands at rest.
   if (special && id == MAT_CARBON_CERAMIC_ROTOR) { c += disc_glow(p.z > 0.0, 0.165, 0.0); }
+  // Where the pipes stand at rest: the lift raises them, and what the engine rolls does not count.
+  if (special && id == MAT_INCONEL_HEADER) {
+    let a = on_bank_a(p - pose[PART_EXHAUST_HEADERS][3].xyz);
+    c += exhaust_glow(exhaust_kelvin(a, vec3f(select(-n.x, n.x, p.x > 0.0), n.yz), off_head(a, 0.0)));
+  }
   return c + base.emission;
 }
 

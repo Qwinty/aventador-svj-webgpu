@@ -224,7 +224,7 @@ fn define_material(id: u32) -> MaterialBase {
     case MAT_STEEL_DARK: { return scaled(metal(KIND_CAST, vec3f(0.165, 0.160, 0.155), 0.15, 0.15), 0.0009, 0.05); }
     case MAT_TITANIUM_RAW: { return scaled(metal(KIND_BRUSHED, vec3f(0.420, 0.385, 0.345), 0.10, 0.19), 0.0004, 0.03); }
     case MAT_TITANIUM_HEAT_BLUED: { return scaled(metal(KIND_HEAT_BLUED, vec3f(0.420, 0.385, 0.345), 0.08, 0.15), 0.0004, 0.02); }
-    case MAT_INCONEL_HEADER: { return scaled(metal(KIND_INCONEL, vec3f(0.340, 0.285, 0.230), 0.13, 0.16), 0.0009, 0.05); }
+    case MAT_INCONEL_HEADER: { return scaled(metal(KIND_INCONEL, vec3f(0.190, 0.165, 0.150), 0.34, 0.34), 0.0009, 0.05); }
     case MAT_MAGNESIUM_WRINKLE_BLACK: { return scaled(dielectric(KIND_WRINKLE, vec3f(0.0120), 0.17), 0.0007, 0.40); }
     case MAT_MAGNESIUM_WRINKLE_BRONZE: { var m = scaled(metal(KIND_WRINKLE, vec3f(0.555, 0.393, 0.237), 0.22, 0.22), 0.00055, 0.80); m.diffuse = vec3f(0.077, 0.050, 0.026); return m; }
     // Embossed foil round the silencer: the dimples are the cloth's floats, bare metal browned by the heat.
@@ -294,7 +294,7 @@ fn tilt(n: vec3f, slope: vec3f) -> vec3f { return normalize(n + slope - n * dot(
 /// How much of a feature of size `scale` survives a pixel of size `footprint`.
 fn detail(scale: f32, footprint: f32) -> f32 { return 1.0 - smoothstep(0.35, 1.2, footprint / max(scale, 1e-6)); }
 
-/// Dull red from about 800 K, orange past 1100 K.
+/// Of a brake disc: dull red from about 800 K, orange past 1100 K.
 fn red_heat(kelvin: f32) -> vec3f {
   let heat = saturate1((kelvin - 800.0) / 450.0);
   return vec3f(1.0, 0.10, 0.012) * heat * heat * 1.6 + vec3f(0.9, 0.42, 0.10) * pow(heat, 5.0) * 2.0;
@@ -305,6 +305,37 @@ fn disc_kelvin(front: bool) -> f32 { return f32(extractBits(frame.share.discs, s
 fn disc_glow(front: bool, r: f32, uneven: f32) -> vec3f {
   let ring = smoothstep(0.112, 0.160, r) * (1.0 - 0.55 * smoothstep(-0.022, 0.0, r - select(0.190, 0.200, front)));
   return 0.62 * red_heat(disc_kelvin(front) - 230.0 * (1.0 - ring) + uneven);
+}
+/// The exhaust as `exhaust.rs` has it, bank A: middle of the port of cylinder 1 and the way to the next; which way they look.
+const PORT = vec3f(0.2179, 0.4825, -0.6803);
+const PORT_PITCH = 0.1035;
+const PORT_LOOK = vec3f(0.866, -0.500, 0.0);
+/// A place on the exhaust as on bank A: the other bank is its mirror image, 22 mm further back.
+fn on_bank_a(rest: vec3f) -> vec3f { return vec3f(abs(rest.x), rest.y, rest.z + select(0.022, 0.0, rest.x > 0.0)); }
+/// How much of its heat the pipe keeps from the head, which draws it away: 0 at the flange .. 1 from ten centimetres on. `along`: metres
+/// along the pipe, 0 where that is not known.
+fn off_head(a: vec3f, along: f32) -> f32 {
+  let port = (PORT.z - a.z) / PORT_PITCH;
+  return smoothstep(0.018, 0.110, max(along, length(vec3f(a.xy - PORT.xy, PORT_PITCH * (port - round(port))))));
+}
+/// The hottest place of the pipes at the head and where they merge, K.
+fn exhaust_walls() -> vec2f { return unpack2x16unorm(frame.exhaust) * 4095.9375; }
+/// How hot the wall is there, K. Gas leaves the port straight on and strikes the outer side of the first bend; where three pipes
+/// merge each keeps the others from cooling.
+fn exhaust_kelvin(a: vec3f, n: vec3f, off: f32) -> f32 {
+  let hottest = exhaust_walls();
+  let outer = dot(n, PORT_LOOK);
+  // Metres along the way of the gas, from the merge planes on.
+  let past = -0.27 * a.y - 0.963 * a.z - 0.775;
+  let merged = 1.0 - smoothstep(0.03, 0.12, length(vec2f(a.x - 0.335, past)));
+  let behind = smoothstep(0.02, 0.11, past) * smoothstep(0.255, 0.285, a.x + 2.0 * max(past - 0.26, 0.0));
+  let head = hottest.x * (0.68 + 0.32 * off) - 30.0 * (1.0 - outer);
+  return mix(mix(head, hottest.y, merged), frame.exhaust_behind, behind);
+}
+/// Light of glowing Inconel: at each wavelength as steep as radiation is, so barely there at 870 K, cherry red at 1,050 K and orange
+/// only far above.
+fn exhaust_glow(kelvin: f32) -> vec3f {
+  return vec3f(0.42, 0.019, 0.004) * exp(vec3f(22500.0, 26700.0, 31000.0) * (1.0 / 1050.0 - 1.0 / kelvin));
 }
 fn off_hub(rest: vec3f) -> f32 { return length(vec2f(rest.y - select(0.346, 0.322, rest.z > 0.0), abs(rest.z) - 1.35)); }
 
@@ -622,7 +653,8 @@ fn grain_of(s: Surface, base: MaterialBase, keep: f32) -> Grain {
       flat_at = array<vec2f, 3>(q * 0.9, q * vec2f(5.0, 5.0), vec2f(s.uv.x * 6.0, s.uv.y / 0.0006));
       flat_seed = vec3u(111u, 115u, 117u);
     }
-    case KIND_INCONEL: { seed.x = 143u; amount.x = bump; tone_at[0] = s.rest * 17.0; tone_seed.x = 141u; }
+    // Slopes of the scale; its patches in two sizes, and the marks of the brush along the pipe.
+    case KIND_INCONEL: { seed.x = 143u; amount.x = bump; tone_at[0] = s.rest * 40.0; tone_at[1] = s.rest * 210.0; tone_seed = vec3u(141u, 145u, 0u); flat_seed.x = 147u; }
     // Tufts of the pile, and where feet pressed it down.
     case KIND_CARPET: {
       seed.x = 151u; amount.x = bump;
@@ -1100,11 +1132,16 @@ fn material_body(s: Surface, level_pick: f32) -> Material {
       m.a.n = tilt(s.n, bitangent * g.flat_tone.x * base.bump * keep);
     }
     case KIND_INCONEL: {
-      let stain = 0.5 + 0.5 * g.tone[0];
-      m.a.f0 = mix(base.f0, thin_film_tint(0.25 + 0.6 * stain) * 0.75, 0.55);
+      let a = on_bank_a(s.rest);
+      let off = off_head(a, s.uv.x);
+      let patches = 0.6 * g.tone[0] + 0.4 * g.tone[1] * detail(0.005, s.footprint);
+      // Heat has left its colours in bands at the cool end, straw to blue; where it glows, dull grey-brown scale has grown over them.
+      let scale = smoothstep(0.08, 0.40, off + 0.12 * patches);
+      let tint = vec3f(0.22, 0.18, 0.20) + vec3f(0.09, 0.05, 0.08) * cos(vec3f(3.0, 5.0, 3.2) * saturate1(4.0 * off + 0.10 * patches) + vec3f(0.0, 0.0, 3.14));
+      m.a.f0 = mix(tint, base.f0 * (1.0 + 0.30 * patches), scale) * (1.0 + 0.12 * g.flat_tone.x * keep);
+      m.a.alpha = mix(vec2f(0.14), base.alpha, scale);
       m.a.n = tilt(s.n, g.slope[0]);
-      m.emission = red_heat(frame.exhaust_k) * (0.75 + 0.5 * stain)
-        + vec3f(1.6, 0.55, 0.12) * frame.overrun * 0.4;
+      m.emission = exhaust_glow(exhaust_kelvin(a, vec3f(select(-s.n.x, s.n.x, s.rest.x > 0.0), s.n.yz), off) + 20.0 * patches);
     }
     case KIND_CARPET: {
       let pile = (1.0 + 0.7 * g.cloth) * (1.0 + 0.08 * g.tone[0]);

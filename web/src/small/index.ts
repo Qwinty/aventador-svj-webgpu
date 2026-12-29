@@ -57,8 +57,8 @@ const KIND: GPUTextureFormat = 'depth16unorm';
 const SHADE_SCENE: Record<number, Omit<GPUBindGroupLayoutEntry, 'binding' | 'visibility'>> = { 0: { buffer: {} }, 6: { buffer: { type: 'read-only-storage' } }, 7: { buffer: { type: 'read-only-storage' } }, 8: { buffer: { type: 'read-only-storage' } }, 11: { texture: { viewDimension: '2d-array' } }, 12: { sampler: {} } };
 /** The car's surfaces, light and depth, the floor's picture, sharp and soft, what stands behind the panes, the glow. */
 const SHADE_PICTURE: typeof SHADE_SCENE = { 0: { texture: { sampleType: 'uint', multisampled: true } }, 1: { texture: { sampleType: 'unfilterable-float', multisampled: true } }, 2: { texture: { sampleType: 'depth', multisampled: true } }, 3: { texture: {} }, 4: { sampler: {} }, 6: { texture: {} }, 8: { texture: {} }, 9: { texture: {} }, 11: { texture: {} } };
-/** Words of `Frame` (writeFrame): the clock, and how hot the pipes are, which shows from so many kelvin on. */
-const [TIME_AT, EXHAUST_AT, GLOWS_FROM_K] = [39, 59, 800];
+/** Word of `Frame` (writeFrame): the clock. */
+const TIME_AT = 39;
 /** New parts rise out of the dark this long. */
 const FADE_S = 0.7;
 /** And its lamps so long, when they are the first thing one sees. */
@@ -727,7 +727,6 @@ export async function createSmall(canvas: HTMLCanvasElement, card: Promise<Gpu>,
     else {
       looks.set(words);
       looks[TIME_AT] = 0;
-      looks[EXHAUST_AT] = Math.max(GLOWS_FROM_K, looks[EXHAUST_AT]);
       const next = steady.begin(camera, [looks, input.pose, share, shareBelow, wintry(input)], renewed || relit || moved || baring || owed.doors > 0 || owed.stays > 0 || car !== drawnCar || screens !== drawnScreens, ...size, screen.width / size[0], early && input.view.hall !== undefined);
       writeFrame(words, input, next.camera, ...size, lamps);
       words.set(next.jitter, JITTER_AT);
